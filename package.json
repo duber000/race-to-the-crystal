@@ -7,7 +7,7 @@
   "scripts": {
     "smoke": "node tools/smoke/smoke.mjs",
     "smoke:install": "playwright install chromium",
-    "test:js": "node --test tests/js/",
+    "test:js": "node --test \"tests/js/*.test.cjs\"",
     "verify:tarball": "node tools/verify-tarball.mjs"
   },
   "devDependencies": {
