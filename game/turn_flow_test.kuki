@@ -1,0 +1,144 @@
+petiole game
+
+import "race-to-the-crystal/shared/enums" as enums
+import "race-to-the-crystal/shared/types"
+import "stdlib/test"
+import "testing"
+
+# A started two-player game. Player 0 moves first, in MOVEMENT.
+func newTurnGame() reference GameState
+    gs := CreateGame(2)
+    gs.StartGame()
+    return reference of gs
+
+# Hand a player the Deploy Array: a fallen generator of that type belongs
+# to whoever disabled it.
+func giveDeployArray(gs: reference GameState, playerId: types.PlayerID)
+    for i from 0 to len(gs.generators)
+        if gs.generators[i].buffType equals enums.DEPLOY_ARRAY
+            gs.generators[i].isDisabled = true
+            gs.generators[i].capturingPlayerId = playerId
+            return
+
+# A deployable cell in the player's corner that is free right now.
+func freeDeployCell(gs: reference GameState, playerId: types.PlayerID) types.Position
+    pRef := gs.GetPlayer(playerId)
+    if pRef is empty
+        return types.Pos(-1, -1)
+    for pos in gs.board.getDeployablePositions(enums.PlayerIndex(pRef.color))
+        cell := gs.board.getCellAt(pos)
+        if cell isnt empty
+            if not cell.isOccupied()
+                return pos
+    return types.Pos(-1, -1)
+
+func hasActionOfKind(actions: list of ActionResponse, kind: string) bool
+    for a in actions
+        if kind equals "DEPLOY" and a is DeployAction
+            return true
+        if kind equals "END_TURN" and a is EndTurnAction
+            return true
+    return false
+
+# A deploy ends the movement phase -- once. With the Deploy Array the turn
+# stays in MOVEMENT for exactly one extra deploy, then moves on. The count
+# is what stops a player emptying the whole reserve in a single turn.
+func TestDeployArrayAllowsExactlyOneExtraDeploy(t: reference testing.T)
+    gs := newTurnGame()
+    giveDeployArray(gs, types.PlayerID("player_0"))
+    test.AssertEqual(t, gs.deployAllowance(types.PlayerID("player_0")), 2)
+
+    first := freeDeployCell(gs, types.PlayerID("player_0"))
+    result := ExecuteDeploy(6, first, gs, types.PlayerID("player_0"))
+    test.AssertTrue(t, result.Success)
+    test.AssertTrue(t, gs.turnPhase equals enums.MOVEMENT)
+    test.AssertEqual(t, gs.deploysThisTurn, 1)
+    # The extra deploy is still on offer.
+    test.AssertTrue(
+        t,
+        hasActionOfKind(listAvailableActions(gs, types.PlayerID("player_0")).Actions, "DEPLOY"),
+    )
+
+    second := freeDeployCell(gs, types.PlayerID("player_0"))
+    test.AssertTrue(t, second isnt first)
+    result = ExecuteDeploy(6, second, gs, types.PlayerID("player_0"))
+    test.AssertTrue(t, result.Success)
+    test.AssertTrue(t, gs.turnPhase equals enums.ACTION)
+    test.AssertEqual(t, gs.deploysThisTurn, 2)
+    test.AssertFalse(
+        t,
+        hasActionOfKind(listAvailableActions(gs, types.PlayerID("player_0")).Actions, "DEPLOY"),
+    )
+
+    # A third is refused: the phase has moved on.
+    reserveBefore := len(gs.GetReserveTokens(types.PlayerID("player_0")))
+    third := freeDeployCell(gs, types.PlayerID("player_0"))
+    again := ExecuteAction(Deploy{HealthValue: 6, Position: third}, gs, types.PlayerID("player_0"))
+    test.AssertFalse(t, again.Success)
+    test.AssertEqual(t, len(gs.GetReserveTokens(types.PlayerID("player_0"))), reserveBefore)
+
+# Without the Deploy Array one deploy ends the movement phase, as before.
+func TestDeployWithoutTheArrayEndsMovement(t: reference testing.T)
+    gs := newTurnGame()
+    test.AssertEqual(t, gs.deployAllowance(types.PlayerID("player_0")), 1)
+    cell := freeDeployCell(gs, types.PlayerID("player_0"))
+    result := ExecuteDeploy(6, cell, gs, types.PlayerID("player_0"))
+    test.AssertTrue(t, result.Success)
+    test.AssertTrue(t, gs.turnPhase equals enums.ACTION)
+    test.AssertEqual(t, gs.deploysThisTurn, 1)
+
+# The deploy count is per turn: it resets when the turn comes back round.
+func TestDeployCountResetsEachTurn(t: reference testing.T)
+    gs := newTurnGame()
+    giveDeployArray(gs, types.PlayerID("player_0"))
+    _first := ExecuteDeploy(6, freeDeployCell(gs, types.PlayerID("player_0")), gs, types.PlayerID("player_0"))
+    _second := ExecuteDeploy(6, freeDeployCell(gs, types.PlayerID("player_0")), gs, types.PlayerID("player_0"))
+    test.AssertEqual(t, gs.deploysThisTurn, 2)
+
+    gs.EndTurn()
+    test.AssertEqual(t, gs.deploysThisTurn, 0)
+    gs.EndTurn()
+    test.AssertTrue(t, gs.currentTurnPlayerId equals types.PlayerID("player_0"))
+    test.AssertTrue(t, gs.turnPhase equals enums.MOVEMENT)
+
+    # And the extra deploy is available again.
+    result := ExecuteDeploy(6, freeDeployCell(gs, types.PlayerID("player_0")), gs, types.PlayerID("player_0"))
+    test.AssertTrue(t, result.Success)
+    test.AssertTrue(t, gs.turnPhase equals enums.MOVEMENT)
+    test.AssertEqual(t, gs.deploysThisTurn, 1)
+
+# A player with nothing to move and nothing to deploy is not left sitting
+# until the turn timer runs out: ending the turn is offered, and accepted.
+# (Ending the turn in MOVEMENT was always legal; only the listing left it
+# out, so an agent never learned it could leave.)
+func TestStuckPlayerIsOfferedEndTurnInMovement(t: reference testing.T)
+    gs := newTurnGame()
+    # Every token deployed and dead: no moves, and nothing in reserve.
+    for _tid, tok in gs.tokens
+        if tok.playerId equals types.PlayerID("player_0")
+            tok.isDeployed = true
+            tok.isAlive = false
+
+    resp := listAvailableActions(gs, types.PlayerID("player_0"))
+    test.AssertEqual(t, resp.Phase, "MOVEMENT")
+    test.AssertEqual(t, len(resp.Actions), 1)
+    test.AssertTrue(t, resp.Actions[0] is EndTurnAction)
+
+    result := ExecuteEndTurn(gs)
+    test.AssertTrue(t, result.Success)
+    test.AssertTrue(t, gs.currentTurnPlayerId equals types.PlayerID("player_1"))
+
+# With moves on the table, ending the turn is not among the options in
+# MOVEMENT; in ACTION it is, as before.
+func TestEndTurnIsListedInMovementOnlyWhenStuck(t: reference testing.T)
+    gs := newTurnGame()
+    resp := listAvailableActions(gs, types.PlayerID("player_0"))
+    test.AssertEqual(t, resp.Phase, "MOVEMENT")
+    test.AssertTrue(t, resp.Actions isnt empty)
+    test.AssertFalse(t, hasActionOfKind(resp.Actions, "END_TURN"))
+
+    gs.turnPhase = enums.ACTION
+    test.AssertTrue(
+        t,
+        hasActionOfKind(listAvailableActions(gs, types.PlayerID("player_0")).Actions, "END_TURN"),
+    )

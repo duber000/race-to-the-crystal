@@ -475,6 +475,41 @@ func TestVisibleActionsMatchOmniscientActionsWhenNothingIsHidden(t: reference te
             ActionResponseToDict(omniscient.Actions[i]),
         )
 
+# Does a list of [x, y] destinations include a cell?
+func destinationsInclude(dests: list of list of int, x: int, y: int) bool
+    for d in dests
+        if d[0] equals x and d[1] equals y
+            return true
+    return false
+
+# The state carries the legal actions of the player whose turn it is, so
+# no client has to recompute the movement rules. It is the fogged list, and
+# for everyone else the key is absent.
+func TestVisibleStateCarriesTheCurrentPlayersLegalActions(t: reference testing.T)
+    gs := newFogGame()
+    placeToken(gs, types.PlayerID("player_0"), 15, 5, 5)
+    placeToken(gs, types.PlayerID("player_1"), 20, 9, 5)
+
+    state := gs.VisibleStateDict(types.PlayerID("player_0"))
+    actionsVal := state["legal_actions"]
+    if actionsVal is list of JSONMap as actions
+        found := false
+        for a in actions
+            if a["type"] is string as kind
+                if kind equals "MOVE"
+                    if a["token_position"] is list of int as pos
+                        if pos[0] equals 5 and pos[1] equals 5
+                            found = true
+                            if a["valid_destinations"] is list of list of int as dests
+                                test.AssertTrue(t, destinationsInclude(dests, 9, 5))
+        test.AssertTrue(t, found)
+    else
+        test.AssertTrue(t, false, "legal_actions missing from the current player's state")
+
+    otherState := gs.VisibleStateDict(types.PlayerID("player_1"))
+    _, has := otherState["legal_actions"]
+    test.AssertFalse(t, has)
+
 # The phase answer needs no visibility scan, and is unchanged.
 func TestVisibleActionsKeepThePhaseAnswer(t: reference testing.T)
     gs := newFogGame()

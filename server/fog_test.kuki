@@ -75,6 +75,24 @@ func TestSpectatorSeesASeatButGetsNoActions(t: reference testing.T)
     actions := g.http.HandleGetActions(g.gameId, "Bearer " + token)
     test.AssertFalse(t, actions.success)
 
+# The state a seat polls carries that seat's legal actions when it is
+# their turn -- the same fogged list /actions serves -- so no client has to
+# recompute the rules. The seat whose turn it is not gets no list.
+func TestStateCarriesLegalActionsForTheCurrentPlayer(t: reference testing.T)
+    g := newStartedGame(t)
+
+    state := g.http.HandleGetState(g.gameId, "Bearer " + g.hostToken)
+    test.AssertTrue(t, state.success)
+    if state.data["legal_actions"] is list of JSONMap as actions
+        test.AssertTrue(t, actions isnt empty)
+    else
+        test.AssertTrue(t, false, "legal_actions missing from the current player's state")
+
+    guestState := g.http.HandleGetState(g.gameId, "Bearer " + g.guestToken)
+    test.AssertTrue(t, guestState.success)
+    _, has := guestState.data["legal_actions"]
+    test.AssertFalse(t, has)
+
 # The action list an agent fetches over HTTP is the fogged one. The host
 # moves first, so its list is live: a hidden enemy on a reachable cell must
 # not vanish from the destinations, or its position could be read off the

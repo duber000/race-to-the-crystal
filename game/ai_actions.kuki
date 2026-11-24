@@ -379,13 +379,16 @@ func ExecuteDeploy(HealthValue: int, pos: types.Position, gs: reference GameStat
     remaining := reserveCounts[HealthValue]
     message = message + "\n  {remaining} x {HealthValue}hp tokens remaining in reserve"
 
-    hasDeployArray := false
-    for gen in gs.generators
-        if gen.isDisabled and gen.capturingPlayerId equals playerId and gen.buffType equals enums.DEPLOY_ARRAY
-            hasDeployArray = true
-    if hasDeployArray
-        message = message + "\n  DEPLOY ARRAY: stay in MOVEMENT phase (extra deploy available)"
+    # A deploy normally ends the movement phase. The Deploy Array grants one
+    # extra, and the turn stays in MOVEMENT until that is used too -- a
+    # count, not just the buff, or the whole reserve goes down in one turn.
+    gs.deploysThisTurn = gs.deploysThisTurn + 1
+    allowance := gs.deployAllowance(playerId)
+    if gs.deploysThisTurn < allowance
+        message = message + "\n  DEPLOY ARRAY: {allowance - gs.deploysThisTurn} extra deploy still available (still in MOVEMENT phase)"
     else
+        if allowance > constants.DEPLOYS_PER_TURN
+            message = message + "\n  DEPLOY ARRAY: this turn's deploys are used"
         gs.turnPhase = enums.ACTION
         message = message + "\n  Phase changed to ACTION (you can attack or end turn)"
 

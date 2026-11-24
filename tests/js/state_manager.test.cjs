@@ -31,6 +31,7 @@ function load() {
             .then(([sm, constants]) => ({
                 StateManager: sm.StateManager,
                 mergeDelta: sm.mergeDelta,
+                legalMoveDestinations: sm.legalMoveDestinations,
                 TurnPhase: constants.TurnPhase,
             }));
     }
@@ -91,6 +92,32 @@ test('setFullState records the perspective player and full state', async () => {
     assert.equal(sm.gameState.tokens[1].hp, 5);
     assert.equal(sm.turnPhase, TurnPhase.MOVEMENT, 'absent turn_phase defaults to MOVEMENT');
     assert.equal(sm.isLocalPlayerTurn(), false);
+});
+
+test('legalMoveDestinations reads a token\'s moves out of the state\'s legal_actions', async () => {
+    const { StateManager, legalMoveDestinations } = await load();
+    const state = {
+        legal_actions: [
+            { type: 'MOVE', token_id: 15, valid_destinations: [[6, 5], [7, 5]] },
+            { type: 'MOVE', token_id: 16, valid_destinations: [[1, 1]] },
+            { type: 'DEPLOY', health_value: 6, positions: [[0, 1]] },
+            { type: 'END_TURN' },
+        ],
+    };
+    assert.deepEqual(legalMoveDestinations(state, 15), [[6, 5], [7, 5]]);
+    assert.deepEqual(legalMoveDestinations(state, 16), [[1, 1]]);
+    // Not a mover in the list.
+    assert.deepEqual(legalMoveDestinations(state, 99), []);
+    // Not this player's turn (the server sends no list), a state from
+    // before the field existed, and a malformed entry all read as "no moves".
+    assert.deepEqual(legalMoveDestinations({ tokens: {} }, 15), []);
+    assert.deepEqual(legalMoveDestinations(null, 15), []);
+    assert.deepEqual(legalMoveDestinations({ legal_actions: [{ type: 'MOVE', token_id: 15 }] }, 15), []);
+
+    // The manager method reads the stored state.
+    const sm = new StateManager();
+    sm.setFullState({ game_state: state });
+    assert.deepEqual(sm.legalMoveDestinations(15), [[6, 5], [7, 5]]);
 });
 
 test('applyDelta merges into the stored state and deletes with null', async () => {

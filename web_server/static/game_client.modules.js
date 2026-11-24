@@ -6,6 +6,7 @@ import { NetworkManager } from './network_manager.js';
 import { InputHandler } from './input_handler.js';
 import { VanillaRenderer3D } from './webgl2/webgl2_renderer.js';
 import { CameraController as VanillaCameraController } from './webgl2/webgl2_camera.js';
+import { legalMoveDestinations } from './state_manager.js';
 import { STATE, TurnPhase, BOARD_CONFIG, BOARD_WIDTH, BOARD_HEIGHT, CELL_SIZE, WALL_HEIGHT } from './game_client.constants.js';
 
 /**
@@ -866,57 +867,13 @@ class InputController {
     }
 
     calculateValidMoves(token) {
+        // The server decides where a token may go. Its list arrives with
+        // every FULL_STATE for the player whose turn it is; a second copy
+        // of the rules here drifted (10hp tokens moved one cell, 4hp tokens
+        // two) and made legal moves unclickable.
         const validMoves = new Set();
-        const moveRange = token.health >= 7 ? 1 : 2;
-        const start = token.position;
-        const visited = new Set();
-        const posKey = (x, y) => `${x},${y}`;
-        
-        visited.add(posKey(start[0], start[1]));
-        const queue = [[start, 0]];
-        const directions = [
-            [-1, -1], [-1, 0], [-1, 1],
-            [0, -1],           [0, 1],
-            [1, -1],  [1, 0],  [1, 1],
-        ];
-
-        while (queue.length > 0) {
-            const [[x, y], distance] = queue.shift();
-
-            if (distance < moveRange) {
-                for (const [dx, dy] of directions) {
-                    const nx = x + dx;
-                    const ny = y + dy;
-                    const key = posKey(nx, ny);
-
-                    if (
-                        nx >= 0 && nx < BOARD_CONFIG.WIDTH &&
-                        ny >= 0 && ny < BOARD_CONFIG.HEIGHT &&
-                        !visited.has(key)
-                    ) {
-                        const tokenAt = this.getTokenAt(nx, ny);
-                        if (tokenAt) {
-                            // An enemy token always blocks the cell. A
-                            // friendly token blocks it too, *unless* the
-                            // cell is a generator or the crystal: the
-                            // server lets friendly tokens stack on those,
-                            // and both the generator capture (two tokens)
-                            // and the crystal capture (up to twelve) need
-                            // several tokens on one cell. Without this the
-                            // browser could never stack a second token and
-                            // the match could never be won.
-                            const isFriendly =
-                                tokenAt.player_id === this.gameClient.localPlayerId;
-                            if (!isFriendly || !this.isStackableCell(nx, ny)) {
-                                continue;
-                            }
-                        }
-                        visited.add(key);
-                        validMoves.add(key);
-                        queue.push([[nx, ny], distance + 1]);
-                    }
-                }
-            }
+        for (const [x, y] of legalMoveDestinations(this.gameClient.gameState, token.id)) {
+            validMoves.add(`${x},${y}`);
         }
         return validMoves;
     }

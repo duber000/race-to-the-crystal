@@ -392,6 +392,14 @@ func listActions(gs: reference GameState, playerId: types.PlayerID, tokens: map 
     if gs.turnPhase equals enums.MOVEMENT
         actions = addMovementActions(actions, deployedTokens, gs, tokens)
         actions = addDeploymentActions(actions, gs, playerId, p, tokens)
+        # Ending the turn is legal in MOVEMENT too, but it is only listed
+        # when there is nothing else to do. A player with no move and no
+        # deployment would otherwise sit on an empty list until the turn
+        # timer passed it on, and an agent would never learn it could leave.
+        if actions is empty
+            actions = append(actions, EndTurnAction{
+                Description: "End your turn (no legal moves or deployments this turn)",
+            })
     else if gs.turnPhase equals enums.ACTION
         actions = addAttackActions(actions, deployedTokens, gs, tokens)
         actions = addEndTurnAction(actions)
@@ -420,6 +428,10 @@ func addMovementActions(actions: list of ActionResponse, deployed: list of Token
 func addDeploymentActions(actions: list of ActionResponse, gs: reference GameState, playerId: types.PlayerID, p: Player, tokens: map of types.TokenID to reference Token) list of ActionResponse
     reserveCounts := gs.GetReserveTokenCounts(playerId)
     cornerPositions := gs.board.getDeployablePositions(enums.PlayerIndex(p.color))
+    # Out of deploys for this turn (the phase change normally gets here
+    # first; this keeps the list honest if it ever does not).
+    if gs.deploysThisTurn >= gs.deployAllowance(playerId)
+        return actions
     for hv in constants.TOKEN_HEALTH_VALUES
         if reserveCounts[hv] > 0
             available := empty list of list of int

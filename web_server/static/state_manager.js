@@ -142,6 +142,14 @@ class StateManager {
     }
 
     /**
+     * The cells a token may move to this turn, as the server lists them.
+     * See legalMoveDestinations().
+     */
+    legalMoveDestinations(tokenId) {
+        return legalMoveDestinations(this.gameState, tokenId);
+    }
+
+    /**
      * Set callback for state changes
      */
     setChangeCallback(callback) {
@@ -155,4 +163,28 @@ class StateManager {
     }
 }
 
-export { StateManager, mergeDelta };
+/**
+ * The destinations the server offers for one token's move in a state dict,
+ * as [x, y] pairs.
+ *
+ * The server publishes the legal actions of the player whose turn it is
+ * with every FULL_STATE (`legal_actions`). Range by health, the move-engine
+ * and speed-boost bonuses, blocking and stacking are all server rules, and
+ * a second copy of them in the browser drifted -- it moved 10hp tokens one
+ * cell and 4hp tokens two, so legal moves were unclickable.
+ *
+ * Empty when the state carries no legal actions (not that player's turn,
+ * or a state from before the field existed) or none for this token.
+ */
+function legalMoveDestinations(gameState, tokenId) {
+    const actions = gameState?.legal_actions;
+    if (!Array.isArray(actions)) return [];
+    for (const action of actions) {
+        if (action?.type === 'MOVE' && action.token_id === tokenId) {
+            return Array.isArray(action.valid_destinations) ? action.valid_destinations : [];
+        }
+    }
+    return [];
+}
+
+export { StateManager, mergeDelta, legalMoveDestinations };

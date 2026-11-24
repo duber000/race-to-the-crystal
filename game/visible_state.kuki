@@ -1,5 +1,6 @@
 petiole game
 
+import "race-to-the-crystal/shared/enums" as enums
 import "race-to-the-crystal/shared/types"
 
 # ==========================================================================
@@ -276,6 +277,11 @@ func VisibleStateDict on gs: reference GameState(viewer: types.PlayerID) StateDi
             }
     result["perspective_player_id"] = viewer as string
     result["your_player_id"] = viewer as string
+    # What the viewer may do right now, so no client has to carry a second
+    # copy of the rules. Only the player whose turn it is gets a list; for
+    # everyone else the key is absent, which reads as "no moves".
+    if gs.phase equals enums.PLAYING and gs.currentTurnPlayerId equals viewer
+        result["legal_actions"] = ActionsToDicts(listVisibleActions(gs, viewer).Actions)
     return result
 
 # The event as one viewer may see it, or an empty list when they may not

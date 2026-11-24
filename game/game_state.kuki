@@ -26,6 +26,10 @@ type GameState
     turnNumber: int
     phase: enums.GamePhase
     turnPhase: enums.TurnPhase
+    # Deploys the current player has made this turn. The Deploy Array
+    # allows one extra; without a count, staying in MOVEMENT after a
+    # deploy let a player empty the whole reserve in a single turn.
+    deploysThisTurn: int
     winnerId: types.PlayerID
     nextTokenId: int
     lastTriggeredCrystalEffect: optional reference CrystalEvent
@@ -40,6 +44,7 @@ func NewGameState() GameState
         crystalEffects: NewCrystalEffectsManager(),
         phase: enums.SETUP,
         turnPhase: enums.MOVEMENT,
+        deploysThisTurn: 0,
         nextTokenId: 0,
     }
 
@@ -161,12 +166,26 @@ func GetTokensAtPosition on gs: reference GameState(pos: types.Position) list of
             result = append(result, d)
     return result
 
+# Does the player hold a fallen generator of this buff type? A generator
+# belongs to the player who disabled it for as long as it stays disabled.
+func hasGeneratorBuff on gs: reference GameState(playerId: types.PlayerID, buffType: enums.GeneratorBuff) bool
+    for gen in gs.generators
+        if gen.isDisabled and gen.capturingPlayerId equals playerId and gen.buffType equals buffType
+            return true
+    return false
+
+# How many tokens a player may deploy in one turn: the usual one, plus the
+# Deploy Array's extra while they hold it.
+func deployAllowance on gs: reference GameState(playerId: types.PlayerID) int
+    if gs.hasGeneratorBuff(playerId, enums.DEPLOY_ARRAY)
+        return constants.DEPLOYS_PER_TURN + constants.DEPLOY_ARRAY_EXTRA_DEPLOYS
+    return constants.DEPLOYS_PER_TURN
+
 # kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
 func GetTokenMovementRange on gs: reference GameState(tok: reference Token) int
     base := tok.movementRange()
-    for gen in gs.generators
-        if gen.isDisabled and gen.capturingPlayerId equals tok.playerId and gen.buffType equals enums.MOVE_ENGINE
-            base = base + 1
+    if gs.hasGeneratorBuff(tok.playerId, enums.MOVE_ENGINE)
+        base = base + 1
     pe := gs.crystalEffects.getPlayerEffects(tok.playerId)
     if pe.hasEffect(enums.SPEED_BOOST)
         return base + constants.CRYSTAL_SPEED_BOOST_AMOUNT
@@ -319,6 +338,7 @@ func EndTurn on gs: reference GameState
 
 func clearTurnState on gs: reference GameState
     gs.lastTriggeredMysteryEvent = empty
+    gs.deploysThisTurn = 0
 
 func advanceToNextPlayer on gs: reference GameState
     gs.crystalEffects.endTurnUpdate()

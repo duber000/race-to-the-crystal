@@ -199,6 +199,12 @@ destination nor hides a deploy cell. The omniscient `Actions()` /
 client only — never serve them to a network seat. A move the fogged list
 offers into a hidden occupant is simply refused by the real rules.
 
+That same list rides every `FULL_STATE` for the player whose turn it is, as
+`legal_actions` (absent for everyone else). The web client reads its valid
+moves from there (`legalMoveDestinations` in `state_manager.js`) rather than
+recomputing the rules — an earlier client-side table drifted from the
+server's and made legal moves unclickable.
+
 Every per-viewer state or action path resolves the viewer with
 `GameSession.viewerGamePid`, and an empty result is **refused**, never
 passed on: an empty viewer means "no perspective", which `VisibleStateDict`
