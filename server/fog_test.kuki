@@ -1,0 +1,104 @@
+petiole main
+
+import "race-to-the-crystal/game" as gamepkg
+import "race-to-the-crystal/shared/types"
+import "stdlib/maps"
+import "stdlib/test"
+import "testing"
+
+# The destinations offered to whichever token stands on a cell, keyed "x,y".
+# The wire list is untyped (`any`), so it is walked one level at a time.
+func offeredDestinations(actions: any, x: int, y: int) list of string
+    result := empty list of string
+    if actions is list of JSONMap as items
+        for a in items
+            if a["type"] is string as kind
+                if kind equals "MOVE"
+                    if a["token_position"] is list of int as pos
+                        if pos[0] equals x and pos[1] equals y
+                            if a["valid_destinations"] is list of list of int as dests
+                                for d in dests
+                                    dx := d[0]
+                                    dy := d[1]
+                                    result = append(result, "{dx},{dy}")
+    return result
+
+# The crystal's charge map as a wire state reports it.
+func wireCharge(state: APIResponse) map of string to int
+    crystalVal := state.data["crystal"]
+    if crystalVal is gamepkg.StateDict as crystal
+        chargeVal := crystal["charge"]
+        if chargeVal is map of string to int as charge
+            return charge
+    return empty map of string to int
+
+# A token that is valid for the game but attached to no seat used to be
+# handed the unfiltered board: with no entry in the seat or spectator maps
+# the viewer resolved to "no perspective", which VisibleStateDict takes to
+# mean a spectator. Such a token is now refused.
+func TestStateRefusesATokenThatIsNoViewer(t: reference testing.T)
+    g := newStartedGame(t)
+    stranger := CreatePlayerToken("stranger", g.gameId, "test-secret", 24)
+
+    state := g.http.HandleGetState(g.gameId, "Bearer " + stranger)
+    test.AssertFalse(t, state.success)
+    test.AssertEqual(t, state.message, "not in this game")
+
+    actions := g.http.HandleGetActions(g.gameId, "Bearer " + stranger)
+    test.AssertFalse(t, actions.success)
+
+# A seated player still gets their own view, and the crystal's charge map
+# arrives masked: the crystal is out of sight at the start, so only the
+# viewer's own entry is in it.
+func TestSeatedPlayerGetsTheirOwnMaskedView(t: reference testing.T)
+    g := newStartedGame(t)
+
+    state := g.http.HandleGetState(g.gameId, "Bearer " + g.hostToken)
+    test.AssertTrue(t, state.success)
+    test.AssertEqual(t, maps.StringOr(state.data, "perspective_player_id", ""), "player_0")
+
+    charge := wireCharge(state)
+    test.AssertEqual(t, len(charge), 1)
+    test.AssertEqual(t, charge["player_0"], 0)
+
+# A spectator sees the seat they follow, and gets no action list of their own.
+func TestSpectatorSeesASeatButGetsNoActions(t: reference testing.T)
+    g := newStartedGame(t)
+    spectated := g.http.HandleSpectate(g.gameId, JSONMap{"follow": "player_0"}, "127.0.0.3")
+    test.AssertTrue(t, spectated.success)
+    token := maps.StringOr(spectated.data, "token", "")
+
+    state := g.http.HandleGetState(g.gameId, "Bearer " + token)
+    test.AssertTrue(t, state.success)
+    test.AssertEqual(t, maps.StringOr(state.data, "perspective_player_id", ""), "player_0")
+
+    actions := g.http.HandleGetActions(g.gameId, "Bearer " + token)
+    test.AssertFalse(t, actions.success)
+
+# The action list an agent fetches over HTTP is the fogged one. The host
+# moves first, so its list is live: a hidden enemy on a reachable cell must
+# not vanish from the destinations, or its position could be read off the
+# moves that are missing.
+func TestActionsServeTheFoggedList(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+    gs := reference of session.gameState
+    # A 4hp token moves four cells but sees three, so an enemy on its
+    # fourth cell is hidden from it.
+    mover := gs.DeployToken(types.PlayerID("player_0"), 4, types.Pos(5, 5))
+    test.AssertNotNil(t, mover)
+    if mover is empty
+        return
+    blocker := gs.DeployToken(types.PlayerID("player_1"), 10, types.Pos(9, 5))
+    test.AssertNotNil(t, blocker)
+    if blocker is empty
+        return
+
+    actions := g.http.HandleGetActions(g.gameId, "Bearer " + g.hostToken)
+    test.AssertTrue(t, actions.success)
+    offered := offeredDestinations(actions.data["actions"], 5, 5)
+    test.AssertTrue(t, offered isnt empty)
+    test.AssertTrue(t, "9,5" in offered)

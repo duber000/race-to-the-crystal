@@ -298,3 +298,187 @@ func TestMysteryEventOutsideViewIsFiltered(t: reference testing.T)
     }
     hidden := gs.FilterEventForViewer(mystery, types.PlayerID("player_0"))
     test.AssertEqual(t, len(hidden), 0)
+
+# The crystal's charge map, as a state dict reports it.
+func crystalCharge(state: StateDict) map of string to int
+    crystalVal := state["crystal"]
+    if crystalVal is StateDict as crystal
+        chargeVal := crystal["charge"]
+        if chargeVal is map of string to int as charge
+            return charge
+    return empty map of string to int
+
+# Crystal charge is the win condition, so it is masked with the rest of the
+# crystal. A viewer keeps their own banked charge -- it is their progress,
+# and it outlives their sight of the crystal -- but learns nobody else's
+# until they can see the crystal.
+func TestCrystalChargeIsMaskedUntilSeen(t: reference testing.T)
+    gs := newFogGame()
+    placeToken(gs, types.PlayerID("player_0"), 0, 0, 0)
+    placeToken(gs, types.PlayerID("player_1"), 20, 17, 17)
+
+    crysRef := gs.crystalInstance
+    if crysRef is empty
+        return
+    crysRef.addCharge(types.PlayerID("player_0"), 5)
+    crysRef.addCharge(types.PlayerID("player_1"), 7)
+
+    charge := crystalCharge(gs.VisibleStateDict(types.PlayerID("player_0")))
+    test.AssertEqual(t, len(charge), 1)
+    test.AssertEqual(t, charge["player_0"], 5)
+
+    # In sight of the crystal, the whole charge map is shown.
+    placeToken(gs, types.PlayerID("player_0"), 0, 9, 8)
+    seen := crystalCharge(gs.VisibleStateDict(types.PlayerID("player_0")))
+    test.AssertEqual(t, seen["player_0"], 5)
+    test.AssertEqual(t, seen["player_1"], 7)
+
+# An enemy stepping into view from the dark is not narrated. The event
+# carries where it came from, and that cell is still hidden.
+func TestMoveIntoViewFromTheDarkIsFiltered(t: reference testing.T)
+    gs := newFogGame()
+    placeToken(gs, types.PlayerID("player_0"), 0, 5, 5)
+    # Token 20 now stands at (5, 8), in sight, having come from (5, 9),
+    # which is not.
+    placeToken(gs, types.PlayerID("player_1"), 20, 5, 8)
+
+    fromDark := TokenMoved{
+        TokenID: 20,
+        OldPosition: list of int{5, 9},
+        NewPosition: list of int{5, 8},
+    }
+    hidden := gs.FilterEventForViewer(fromDark, types.PlayerID("player_0"))
+    test.AssertEqual(t, len(hidden), 0)
+
+    # From a cell in sight, the same arrival is shown.
+    inSight := TokenMoved{
+        TokenID: 20,
+        OldPosition: list of int{5, 7},
+        NewPosition: list of int{5, 8},
+    }
+    shown := gs.FilterEventForViewer(inSight, types.PlayerID("player_0"))
+    test.AssertEqual(t, len(shown), 1)
+
+# The viewer's own long move always plays, even when its starting cell has
+# dropped out of sight behind it.
+func TestOwnMoveWhoseStartIsOutOfSightIsShown(t: reference testing.T)
+    gs := newFogGame()
+    # Token 0 now stands at (5, 9), four cells from where it was.
+    placeToken(gs, types.PlayerID("player_0"), 0, 5, 9)
+
+    own := TokenMoved{
+        TokenID: 0,
+        OldPosition: list of int{5, 5},
+        NewPosition: list of int{5, 9},
+    }
+    shown := gs.FilterEventForViewer(own, types.PlayerID("player_0"))
+    test.AssertEqual(t, len(shown), 1)
+
+# The destinations offered for a token standing on a cell, keyed "x,y".
+func moveDestinationsFrom(resp: AvailableActionsResponse, x: int, y: int) list of string
+    result := empty list of string
+    for a in resp.Actions
+        if a is MoveAction as move
+            if move.TokenPosition[0] equals x and move.TokenPosition[1] equals y
+                for d in move.ValidDestinations
+                    dx := d[0]
+                    dy := d[1]
+                    result = append(result, "{dx},{dy}")
+    return result
+
+# The deployment positions offered for one health value, keyed "x,y".
+func deployPositionsFor(resp: AvailableActionsResponse, healthValue: int) list of string
+    result := empty list of string
+    for a in resp.Actions
+        if a is DeployAction as deploy
+            if deploy.HealthValue equals healthValue
+                for p in deploy.Positions
+                    px := p[0]
+                    py := p[1]
+                    result = append(result, "{px},{py}")
+    return result
+
+# The destinations a player is offered must not betray a hidden enemy. A
+# 4hp token moves four cells but sees three, so an enemy on its fourth cell
+# is hidden from it; omitting that destination would say "something is
+# there". The fogged list agrees with the state the player is shown, in
+# which that cell is empty -- and the real rules still refuse the move.
+func TestHiddenEnemyDoesNotHideAMove(t: reference testing.T)
+    gs := newFogGame()
+    placeToken(gs, types.PlayerID("player_0"), 15, 5, 5)
+    placeToken(gs, types.PlayerID("player_1"), 20, 9, 5)
+    mover := gs.GetToken(15)
+    test.AssertNotNil(t, mover)
+    if mover is empty
+        return
+    enemy := gs.GetToken(20)
+    test.AssertNotNil(t, enemy)
+    if enemy is empty
+        return
+    test.AssertEqual(t, gs.GetTokenMovementRange(mover), 4)
+    # The enemy really is hidden from the mover.
+    test.AssertFalse(
+        t,
+        tokenIsVisible(enemy, types.PlayerID("player_0"), gs.visibleCells(types.PlayerID("player_0"))),
+    )
+
+    omniscient := moveDestinationsFrom(listAvailableActions(gs, types.PlayerID("player_0")), 5, 5)
+    fogged := moveDestinationsFrom(listVisibleActions(gs, types.PlayerID("player_0")), 5, 5)
+    test.AssertTrue(t, omniscient isnt empty)
+
+    test.AssertFalse(t, "9,5" in omniscient)
+    test.AssertTrue(t, "9,5" in fogged)
+    # Fog only ever adds destinations the player cannot tell are blocked; it
+    # never drops a real one.
+    for d in omniscient
+        test.AssertTrue(t, d in fogged)
+    # The real rules still refuse it.
+    test.AssertFalse(t, isValidMove(mover, types.Pos(9, 5), reference of gs.board, gs.tokens))
+
+# A deployment cell with someone unseen in it looks free, for the same
+# reason: the player's state shows the cell empty.
+func TestHiddenEnemyDoesNotHideADeployCell(t: reference testing.T)
+    gs := newFogGame()
+    # March the viewer's tokens out of their corner so it is dark to them,
+    # and park an enemy in it.
+    placeToken(gs, types.PlayerID("player_0"), 0, 9, 12)
+    placeToken(gs, types.PlayerID("player_0"), 1, 10, 12)
+    placeToken(gs, types.PlayerID("player_0"), 2, 11, 12)
+    placeToken(gs, types.PlayerID("player_1"), 20, 0, 2)
+
+    omniscient := deployPositionsFor(listAvailableActions(gs, types.PlayerID("player_0")), 6)
+    fogged := deployPositionsFor(listVisibleActions(gs, types.PlayerID("player_0")), 6)
+    test.AssertTrue(t, omniscient isnt empty)
+
+    test.AssertFalse(t, "0,2" in omniscient)
+    test.AssertTrue(t, "0,2" in fogged)
+    for p in omniscient
+        test.AssertTrue(t, p in fogged)
+
+# Away from the fog the two lists are the same list.
+func TestVisibleActionsMatchOmniscientActionsWhenNothingIsHidden(t: reference testing.T)
+    gs := newFogGame()
+    # Every deployed enemy in sight of the viewer.
+    placeToken(gs, types.PlayerID("player_0"), 0, 5, 5)
+    placeToken(gs, types.PlayerID("player_1"), 20, 7, 5)
+    placeToken(gs, types.PlayerID("player_1"), 21, 7, 6)
+    placeToken(gs, types.PlayerID("player_1"), 22, 6, 7)
+
+    omniscient := listAvailableActions(gs, types.PlayerID("player_0"))
+    fogged := listVisibleActions(gs, types.PlayerID("player_0"))
+    test.AssertEqual(t, fogged.Phase, omniscient.Phase)
+    test.AssertEqual(t, len(fogged.Actions), len(omniscient.Actions))
+    for i from 0 to len(omniscient.Actions)
+        test.AssertEqual(
+            t,
+            ActionResponseToDict(fogged.Actions[i]),
+            ActionResponseToDict(omniscient.Actions[i]),
+        )
+
+# The phase answer needs no visibility scan, and is unchanged.
+func TestVisibleActionsKeepThePhaseAnswer(t: reference testing.T)
+    gs := newFogGame()
+    # It is player 0's move, so player 1 is told it is not their turn.
+    other := listVisibleActions(gs, types.PlayerID("player_1"))
+    test.AssertEqual(t, other.Phase, "NOT_YOUR_TURN")
+    test.AssertEqual(t, len(other.Actions), 0)

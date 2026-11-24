@@ -506,19 +506,20 @@ func handleStateRequest on ep: reference WebSocketEndpoint(clientId: string)
     if session is empty
         return
     session.broadcastMu.Lock()
-    gamePid := ""
-    seatPid, isSpec := session.spectators[playerId]
-    if isSpec and seatPid isnt empty
-        # Spectators see exactly the fog-filtered state of the seat they
-        # follow — the same view that player gets.
-        gamePid = seatPid
-    else
-        gpVal, hasGp := session.networkToGameId[playerId]
-        if hasGp
-            gamePid = gpVal
-    state := session.gameState.VisibleStateDict(types.PlayerID(gamePid))
-    eventSeq := session.playerEventSeqs[playerId]
+    # Spectators see exactly the fog-filtered state of the seat they
+    # follow — the same view that player gets. A client that is no viewer
+    # of this session is refused: an empty seat would mean "no
+    # perspective", and that is the unfiltered board.
+    gamePid := session.viewerGamePid(playerId)
+    state := empty JSONMap
+    eventSeq := 0
+    if gamePid isnt empty
+        state = session.gameState.VisibleStateDict(types.PlayerID(gamePid))
+        eventSeq = session.playerEventSeqs[playerId]
     session.broadcastMu.Unlock()
+    if gamePid is empty
+        ep.sendError(clientId, "not in this game")
+        return
     ep.wsHandler.SendToClient(clientId, JSONMap{
         "type": "FULL_STATE",
         "game_id": session.gameId,

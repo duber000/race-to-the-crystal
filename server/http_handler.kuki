@@ -246,21 +246,17 @@ func HandleGetState on h: reference HTTPHandler(gameId: string, authHeader: stri
     # The slim dict has no board, tokens or generators, so a polling client
     # could never render the game from it. It is fogged like the WebSocket
     # path: a client only sees what its own tokens can see.
+    # Spectators see exactly what the seat they follow can see. A token that
+    # is no viewer of this session gets nothing: an empty seat would mean
+    # "no perspective", and that is the unfiltered board.
     session.broadcastMu.Lock()
+    gamePid := session.viewerGamePid(payload.playerId)
     state := empty JSONMap
-    # Spectators see exactly what the seat they follow can see.
-    if seatPid, isSpec := session.spectators[payload.playerId]; isSpec
-        if seatPid isnt empty
-            state = session.gameState.VisibleStateDict(types.PlayerID(seatPid))
-        else
-            state = session.gameState.VisibleStateDict(types.PlayerID(""))
-    else
-        gamePid := ""
-        pidVal, hasPid := session.networkToGameId[payload.playerId]
-        if hasPid
-            gamePid = pidVal
+    if gamePid isnt empty
         state = session.gameState.VisibleStateDict(types.PlayerID(gamePid))
     session.broadcastMu.Unlock()
+    if gamePid is empty
+        return APIResponse{success: false, message: "not in this game", data: empty JSONMap}
 
     return APIResponse{success: true, message: "ok", data: state}
 
@@ -288,16 +284,22 @@ func HandleGetActions on h: reference HTTPHandler(gameId: string, authHeader: st
         }
 
     session.broadcastMu.Lock()
+    # Only an attached seat gets an action list. The api outlives a detach
+    # on purpose -- the turn watchdog ends a departed player's turn through
+    # it -- so membership is read from the seat map, not the api map.
+    gamePid := session.viewerGamePid(payload.playerId)
     api, apiHas := session.apiMap[payload.playerId]
-    if not apiHas
+    if (gamePid is empty) or not apiHas
         session.broadcastMu.Unlock()
         return APIResponse{
             success: false,
-            message: "no api for player",
+            message: "not in this game",
             data: empty JSONMap,
         }
 
-    phaseResp := api.ActionsWithPhase()
+    # What the player can see, not the whole board: the omniscient list
+    # lets a client read hidden positions off the moves missing from it.
+    phaseResp := api.VisibleActionsWithPhase()
     session.broadcastMu.Unlock()
     return APIResponse{
         success: true,

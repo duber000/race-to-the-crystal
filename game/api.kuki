@@ -30,6 +30,16 @@ func ActionsWithPhase on api: reference GameAPI AvailableActionsResponse
         return AvailableActionsResponse{Phase: "NOT_PLAYING", Actions: empty list of ActionResponse}
     return listAvailableActions(api.gameState, api.playerId)
 
+# The action list as the player sees it: a hidden enemy neither blocks a
+# destination nor stands as a target. This is the list network clients get;
+# Actions() and ActionsWithPhase() stay omniscient for the learn layer and
+# the local desktop client.
+# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+func VisibleActionsWithPhase on api: reference GameAPI AvailableActionsResponse
+    if api.gameState is empty
+        return AvailableActionsResponse{Phase: "NOT_PLAYING", Actions: empty list of ActionResponse}
+    return listVisibleActions(api.gameState, api.playerId)
+
 # kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
 func BoardMap on api: reference GameAPI string
     if api.gameState is empty

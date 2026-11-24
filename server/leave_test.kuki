@@ -86,6 +86,11 @@ func TestHTTPLeaveDetachesPlayerFromSession(t: reference testing.T)
     test.AssertFalse(t, acted.success)
     said := g.http.HandleSay(g.gameId, "Bearer " + g.guestToken, JSONMap{"text": "hello"})
     test.AssertFalse(t, said.success)
+    # Nor a view of the board, or an action list to plan from.
+    state := g.http.HandleGetState(g.gameId, "Bearer " + g.guestToken)
+    test.AssertFalse(t, state.success)
+    actions := g.http.HandleGetActions(g.gameId, "Bearer " + g.guestToken)
+    test.AssertFalse(t, actions.success)
 
 # A spectator who leaves is unbound too. The binding and its event counter
 # are what the broadcaster iterates, so a leaked one means every frame is

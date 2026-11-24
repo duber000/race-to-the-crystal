@@ -314,6 +314,22 @@ func bindSpectator on s: reference GameSession(spectatorId: string, follow: stri
 
     return seat, seatNames[seat], true
 
+# The game seat a network viewer id is attached to: the seat a spectator
+# follows, or a seated player's own. Empty when the id is not a viewer of
+# this session. Caller must hold broadcastMu.
+#
+# Every path that builds a per-viewer state or action list resolves the
+# viewer through this. An empty result must be refused, never passed on as
+# "no perspective": VisibleStateDict treats an empty viewer as a spectator
+# and returns the unfiltered board.
+func viewerGamePid on s: reference GameSession(viewerId: string) string
+    if seatPid, isSpec := s.spectators[viewerId]; isSpec
+        return seatPid
+    pidVal, hasPid := s.networkToGameId[viewerId]
+    if hasPid
+        return pidVal
+    return ""
+
 # The valid spectate seats in this session, for error messages.
 func validSpectatorSeats on s: reference GameSession list of string
     s.broadcastMu.Lock()

@@ -80,6 +80,16 @@ func visibleTokenIds on gs: reference GameState(viewer: types.PlayerID, cells: m
             result[tid as int] = true
     return result
 
+# The tokens a viewer can see, as a token map in the shape the movement
+# and combat rules take, so a rule evaluated over it sees exactly what the
+# viewer does.
+func visibleTokenMap on gs: reference GameState(viewer: types.PlayerID, cells: map of string to bool) map of types.TokenID to reference Token
+    result := empty map of types.TokenID to reference Token
+    for tid, t in gs.tokens
+        if tokenIsVisible(t, viewer, cells)
+            result[tid] = t
+    return result
+
 # A cell dict whose occupants are limited to the tokens the viewer can see.
 #
 # This is the easy leak to miss: a masked token whose id still appears in
@@ -129,7 +139,11 @@ func visibleGeneratorToDict(g: Generator, inView: bool, tokensPresent: int) Stat
 # A crystal dict. Its position is the objective, so it is always shown;
 # who holds it and how far along the capture is only shown when the viewer
 # can see it.
-func visibleCrystalToDict(c: reference Crystal, inView: bool, tokensRequired: int, tokensPresent: int) StateDict
+#
+# Charge is the win condition, so it is masked with the rest. A viewer
+# keeps their own banked charge whatever they can see -- it is their
+# progress, and it outlives their sight of the crystal -- but nobody else's.
+func visibleCrystalToDict(c: reference Crystal, inView: bool, tokensRequired: int, tokensPresent: int, viewer: types.PlayerID) StateDict
     d := crystalToDict(c)
     d["tokens_required"] = tokensRequired
     d["tokens_present"] = tokensPresent
@@ -139,6 +153,10 @@ func visibleCrystalToDict(c: reference Crystal, inView: bool, tokensRequired: in
         d["holding_token_ids"] = empty list of int
         d["turns_held"] = 0
         d["tokens_present"] = 0
+        ownCharge := empty map of string to int
+        if viewer isnt empty
+            ownCharge[viewer as string] = c.chargeFor(viewer)
+        d["charge"] = ownCharge
     return d
 
 # The cells a token could attack from: the cells it stands next to.
@@ -240,7 +258,7 @@ func VisibleStateDict on gs: reference GameState(viewer: types.PlayerID) StateDi
     if crys isnt empty
         inView := cellIsVisible(cells, crys.position.X, crys.position.Y)
         _, count := gs.dominantTokensOnCell(crys.position)
-        result["crystal"] = visibleCrystalToDict(crys, inView, gs.CrystalTokensRequired(), count)
+        result["crystal"] = visibleCrystalToDict(crys, inView, gs.CrystalTokensRequired(), count, viewer)
     if gs.lastTriggeredCrystalEffect isnt empty
         ev := dereference gs.lastTriggeredCrystalEffect
         result["last_triggered_crystal_effect"] = list of any{
@@ -279,6 +297,13 @@ func FilterEventForViewer on gs: reference GameState(e: GameEvent, viewer: types
                 return empty list of GameEvent
             if not tokenIsVisible(tRef, viewer, cells)
                 return empty list of GameEvent
+            # An enemy stepping into view from the dark is not narrated. The
+            # event carries where it came from, and that cell is still
+            # hidden. The viewer's own moves always play: a long move can
+            # leave its own starting cell out of sight behind it.
+            if tRef.playerId isnt viewer and len(e.OldPosition) >= 2
+                if not cellIsVisible(cells, e.OldPosition[0], e.OldPosition[1])
+                    return empty list of GameEvent
             return list of GameEvent{e}
         when TokenDeployed
             tRef := gs.GetToken(e.TokenID)

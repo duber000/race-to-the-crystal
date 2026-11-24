@@ -25,6 +25,16 @@ func hasEnemyTokens on c: Cell(playerId: types.PlayerID, tokensMap: map of types
             return true
     return false
 
+# Is any of these tokens standing in the cell? Over the whole token map
+# this is isOccupied(); over a viewer's visible tokens it answers "does the
+# cell look taken to them".
+func occupiedByAny on c: Cell(tokensMap: map of types.TokenID to reference Token) bool
+    for tid in c.occupants
+        _, has := tokensMap[tid]
+        if has
+            return true
+    return false
+
 func addOccupant on c: reference Cell(tokenId: types.TokenID)
     if not slice.Contains(c.occupants, tokenId)
         c.occupants = append(c.occupants, tokenId)

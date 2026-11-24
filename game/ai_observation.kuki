@@ -342,6 +342,27 @@ func renderLegend(lines: list of string, gs: reference GameState, perspective: t
     return lines
 
 func listAvailableActions(gs: reference GameState, playerId: types.PlayerID) AvailableActionsResponse
+    return listActions(gs, playerId, gs.tokens)
+
+# The action list as the player sees it.
+#
+# Network clients act on this list, so it may not know anything the player
+# cannot: a hidden enemy must neither block a destination (a missing move
+# says "something is there") nor stand as a target, and a deployment cell
+# with someone unseen in it looks free, because that is what the player's
+# state shows them. Attempting such a move is then simply refused by the
+# real rules. Actions() and ActionsWithPhase() stay omniscient for the
+# learn layer and the local desktop client.
+func listVisibleActions(gs: reference GameState, playerId: types.PlayerID) AvailableActionsResponse
+    if gs.phase isnt enums.PLAYING or gs.currentTurnPlayerId isnt playerId
+        # The phase answer is the empty list; skip the visibility scan.
+        return listActions(gs, playerId, gs.tokens)
+    cells := gs.visibleCells(playerId)
+    return listActions(gs, playerId, gs.visibleTokenMap(playerId, cells))
+
+# The rules, evaluated over `tokens`: the whole map for the omniscient
+# list, the viewer's visible tokens for the fogged one.
+func listActions(gs: reference GameState, playerId: types.PlayerID, tokens: map of types.TokenID to reference Token) AvailableActionsResponse
     if gs.phase isnt enums.PLAYING
         return AvailableActionsResponse{Phase: "NOT_PLAYING", Actions: empty list of ActionResponse}
 
@@ -369,20 +390,20 @@ func listAvailableActions(gs: reference GameState, playerId: types.PlayerID) Ava
                 deployedTokens = append(deployedTokens, t)
 
     if gs.turnPhase equals enums.MOVEMENT
-        actions = addMovementActions(actions, deployedTokens, gs)
-        actions = addDeploymentActions(actions, gs, playerId, p)
+        actions = addMovementActions(actions, deployedTokens, gs, tokens)
+        actions = addDeploymentActions(actions, gs, playerId, p, tokens)
     else if gs.turnPhase equals enums.ACTION
-        actions = addAttackActions(actions, deployedTokens, gs)
+        actions = addAttackActions(actions, deployedTokens, gs, tokens)
         actions = addEndTurnAction(actions)
 
     return AvailableActionsResponse{Phase: phaseStr, Actions: actions}
 
-func addMovementActions(actions: list of ActionResponse, deployed: list of Token, gs: reference GameState) list of ActionResponse
+func addMovementActions(actions: list of ActionResponse, deployed: list of Token, gs: reference GameState, tokens: map of types.TokenID to reference Token) list of ActionResponse
     for t in deployed
         tRef := gs.GetToken(t.id)
         if tRef isnt empty
             effectiveRange := gs.GetTokenMovementRange(tRef)
-            validMoves := getValidMoves(tRef, reference of gs.board, effectiveRange, gs.tokens)
+            validMoves := getValidMoves(tRef, reference of gs.board, effectiveRange, tokens)
             if validMoves isnt empty
                 dests := empty list of list of int
                 for m in validMoves
@@ -396,7 +417,7 @@ func addMovementActions(actions: list of ActionResponse, deployed: list of Token
                 })
     return actions
 
-func addDeploymentActions(actions: list of ActionResponse, gs: reference GameState, playerId: types.PlayerID, p: Player) list of ActionResponse
+func addDeploymentActions(actions: list of ActionResponse, gs: reference GameState, playerId: types.PlayerID, p: Player, tokens: map of types.TokenID to reference Token) list of ActionResponse
     reserveCounts := gs.GetReserveTokenCounts(playerId)
     cornerPositions := gs.board.getDeployablePositions(enums.PlayerIndex(p.color))
     for hv in constants.TOKEN_HEALTH_VALUES
@@ -405,7 +426,10 @@ func addDeploymentActions(actions: list of ActionResponse, gs: reference GameSta
             for pos in cornerPositions
                 cell := gs.board.getCellAt(pos)
                 if cell isnt empty
-                    if not cell.isOccupied()
+                    # Only a token in `tokens` makes the cell look taken. For
+                    # the fogged list that is what the player can see, so the
+                    # list agrees with the state they are shown.
+                    if not cell.occupiedByAny(tokens)
                         available = append(available, list of int{pos.X, pos.Y})
             if available isnt empty
                 actions = append(actions, DeployAction{
@@ -416,11 +440,14 @@ func addDeploymentActions(actions: list of ActionResponse, gs: reference GameSta
                 })
     return actions
 
-func addAttackActions(actions: list of ActionResponse, deployed: list of Token, gs: reference GameState) list of ActionResponse
+func addAttackActions(actions: list of ActionResponse, deployed: list of Token, gs: reference GameState, tokens: map of types.TokenID to reference Token) list of ActionResponse
     for t in deployed
         tRef := gs.GetToken(t.id)
         if tRef isnt empty
-            attackable := getAttackableTargets(tRef, gs.tokens)
+            # Over the visible map under fog. An adjacent enemy is always
+            # inside the sight radius today, so this changes nothing yet; it
+            # keeps the list honest if adjacency or sight ever diverge.
+            attackable := getAttackableTargets(tRef, tokens)
             for target in attackable
                 damage := t.health / 2
                 willKillTarget := wouldKill(tRef, reference of target)

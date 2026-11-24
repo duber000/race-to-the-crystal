@@ -120,10 +120,10 @@ in-process against the `game` package and has no network path.
 | `/api/game/{id}/ready` | POST | toggle ready |
 | `/api/game/{id}/start` | POST | start the game |
 | `/api/game/{id}/state` | GET | per-player (or spectator) state |
-| `/api/game/{id}/actions` | GET | legal actions for the seat |
+| `/api/game/{id}/actions` | GET | legal actions for the seat, limited to what it can see |
 | `/api/game/{id}/action` | POST | submit one action |
 | `/api/game/{id}/say` | POST | radio chatter (broadcast as a `RadioChatter` event) |
-| `/api/game/{id}/leave` | POST | leave a game |
+| `/api/game/{id}/leave` | POST | leave a game (detaches the seat from the live session) |
 
 Authenticated endpoints expect `Authorization: Bearer <jwt>` from the
 create/join/spectate response.
@@ -217,7 +217,18 @@ A player sees the terrain, their own tokens, and enemy tokens within
 `VISIBILITY_RADIUS` (3 cells, Chebyshev) of one of their own tokens. Masked
 enemy tokens have `position: null` and are omitted from the cell occupant
 lists. Every message that leaves the server goes through the same per-player
-filter (`game/visible_state.kuki`).
+filter (`game/visible_state.kuki`). The crystal's charge map is masked the
+same way until the crystal is in sight (a player always sees their own
+banked charge).
+
+The legal-action list is filtered too: it is computed over the tokens the
+seat can see, so a hidden enemy neither blocks a destination nor hides a
+deployment cell. Moving into a cell a hidden enemy occupies is refused by
+the server like any other illegal move.
+
+`/state` and `/actions` answer `400 not in this game` for a token that is
+valid for the game but no longer attached to a seat — a player who left,
+or one that was never seated. There is no "no perspective" fallback.
 
 ## Configuration
 

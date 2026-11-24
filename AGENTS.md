@@ -4,7 +4,7 @@ title: AGENTS.md — race-to-the-crystal repository guide
 description: Architecture, commands, conventions, and vendored stdlib notes for agents working in race-to-the-crystal.
 tags: [agents, conventions, kukicha, ebitengine, game, webgl2, websocket, events]
 generated: { by: antigravity/gemini-3.8-flash, at: 2026-09-26T12:55:00-04:00 }
-updated: { by: opencode/inkling-2-small-free, at: 2026-11-10T18:35:00-04:00 }
+updated: { by: goose, at: 2026-11-24T18:50:00-05:00 }
 verified:
 stale_after: 2027-02-08T00:00:00Z
 status: stable
@@ -190,6 +190,19 @@ and enemy tokens within `VISIBILITY_RADIUS` (3 cells, square/Chebyshev) of
 one of their own tokens. The rules live in `game/visible_state.kuki` —
 `VisibleStateDict` for the state and `FilterEventForViewer` for the event
 stream. Both are applied on **every** path that leaves the server.
+
+**Legal actions are fogged too.** `GameAPI.VisibleActionsWithPhase`
+(`listVisibleActions`) evaluates the movement and deployment rules over the
+viewer's visible tokens only, so a hidden enemy neither blocks a
+destination nor hides a deploy cell. The omniscient `Actions()` /
+`ActionsWithPhase()` are for the `learn/` layer and the local desktop
+client only — never serve them to a network seat. A move the fogged list
+offers into a hidden occupant is simply refused by the real rules.
+
+Every per-viewer state or action path resolves the viewer with
+`GameSession.viewerGamePid`, and an empty result is **refused**, never
+passed on: an empty viewer means "no perspective", which `VisibleStateDict`
+takes to be a spectator and answers with the unfiltered board.
 
 The `learn/` layer is deliberately exempt and stays omniscient — it is a
 teaching tool, and its `Actions()` is computed from the true state.
@@ -466,7 +479,7 @@ Requires Go 1.27+. See `go.mod` for the current version.
 | `/api/game/{id}/ready` | POST | toggle ready |
 | `/api/game/{id}/start` | POST | start game |
 | `/api/game/{id}/state` | GET | per-player (or spectator) state |
-| `/api/game/{id}/actions` | GET | legal actions for the seat |
+| `/api/game/{id}/actions` | GET | legal actions for the seat, limited to what it can see |
 | `/api/game/{id}/action` | POST | submit one action |
 | `/api/game/{id}/say` | POST | radio chatter (broadcast as `RadioChatter`) |
 | `/api/game/{id}/leave` | POST | leave a game |
