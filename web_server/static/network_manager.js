@@ -13,6 +13,17 @@
 import { STATE } from './game_client.constants.js';
 import { mergeDelta } from './state_manager.js';
 
+// Acknowledgements that establish which game the client is in. They name the
+// *new* game, so they must pass the stale-frame check even while the client
+// is still recorded as being in the previous one.
+const GAME_ESTABLISHING_TYPES = new Set([
+  "CREATE_GAME",
+  "lobby_joined",
+  "JOIN_GAME",
+  "SPECTATE_ACK",
+  "spectate_ack",
+]);
+
 class NetworkManager {
   constructor() {
     this.websocket = null;
@@ -288,9 +299,53 @@ class NetworkManager {
     }
   }
 
+  /**
+   * The game a frame belongs to, or null when the frame is not game-scoped.
+   * Lobby frames nest the id under `lobby`; everything else puts it at the
+   * top level.
+   */
+  frameGameId(data) {
+    if (typeof data.game_id === "string" && data.game_id) {
+      return data.game_id;
+    }
+    if (data.lobby && typeof data.lobby.game_id === "string") {
+      return data.lobby.game_id;
+    }
+    return null;
+  }
+
+  /**
+   * True when a game-scoped frame names a game other than the one the client
+   * is in.
+   *
+   * The server detaches a player who leaves, but a frame already in flight —
+   * or one arriving on an old socket — would otherwise be applied to the
+   * lobby or board the player just moved to. Frames without a game id, and
+   * the acknowledgements that establish the current game, always pass; so do
+   * all frames while the client is in no game (a reconnect's first
+   * FULL_STATE arrives that way).
+   */
+  isStaleGameFrame(data) {
+    if (!this.currentGameId) {
+      return false;
+    }
+    if (GAME_ESTABLISHING_TYPES.has(data.type)) {
+      return false;
+    }
+    const gameId = this.frameGameId(data);
+    return gameId !== null && gameId !== this.currentGameId;
+  }
+
   handleMessage(data) {
     console.log("Received message:", data.type);
-    
+
+    if (this.isStaleGameFrame(data)) {
+      console.log(
+        `Ignoring ${data.type} for game ${this.frameGameId(data)}; in game ${this.currentGameId}`,
+      );
+      return;
+    }
+
     // Extract message handling to separate methods
     switch (data.type) {
       case "connected":

@@ -345,14 +345,22 @@ func handleJoinGame on ep: reference WebSocketEndpoint(clientId: string, data: J
 
 func handleLeaveGame on ep: reference WebSocketEndpoint(clientId: string, data: JSONMap)
     gameId, playerId, _playerName := ep.wsHandler.ClientSnapshot(clientId)
-    if (playerId is empty) or (gameId is empty)
+    if gameId is empty
         return
-    left := ep.lobbyMgr.leaveLobby(gameId, playerId)
+    # Detach from the live session before anything else, so a leaving
+    # viewer stops receiving FULL_STATE and events for the old game and
+    # loses the ability to act in it. A seated player is bound under its
+    # player id; a WebSocket spectator under its client id.
+    if playerId isnt empty
+        ep.coordinator.detachFromGame(gameId, playerId)
+    ep.coordinator.detachFromGame(gameId, clientId)
     ep.wsHandler.UpdateClientGameID(clientId, "")
     ep.wsHandler.SendToClient(clientId, JSONMap{"type": "LEAVE_GAME", "game_id": gameId})
-    # Only broadcast a leave for someone who was actually in the lobby —
-    # spectators share this path and would otherwise fan out a phantom
-    # PLAYER_LEFT to everyone in the game.
+    if playerId is empty
+        # A spectator is not in the lobby: nothing to leave or broadcast.
+        return
+    left := ep.lobbyMgr.leaveLobby(gameId, playerId)
+    # Only broadcast a leave for someone who was actually in the lobby.
     if not left
         return
     lobby := ep.lobbyMgr.getLobby(gameId)
@@ -522,35 +530,39 @@ func handleStateRequest on ep: reference WebSocketEndpoint(clientId: string)
 func handleClientDisconnect on ep: reference WebSocketEndpoint(clientId: string)
     gameId, playerId, playerName := ep.wsHandler.ClientSnapshot(clientId)
     if playerId is empty
+        # A spectator, or a client that never identified itself. A WebSocket
+        # spectator is bound under its client id, so drop that binding too —
+        # otherwise the entries leak forever and every broadcast iterates
+        # dead ids.
+        ep.coordinator.detachFromGame(gameId, clientId)
         ep.wsHandler.UnregisterClient(clientId)
         return
-    ep.lobbyMgr.removePlayerFromAll(playerId)
-    ep.coordinator.removePlayer(playerId)
-    # Drop the departing client from its session's spectator/counter maps
-    # too — otherwise a disconnect leaks the entries forever and every
-    # broadcast iterates dead ids. (Removing a player from the seat map
-    # is handled by coordinator.removePlayer.)
+    # Capture "was seated" before the removal: removePlayerFromAll takes the
+    # player out of the lobby, so a hasPlayer check afterwards is always
+    # false — which is why PLAYER_DISCONNECTED never fired.
+    wasSeated := false
     if gameId isnt empty
-        session := ep.coordinator.getSession(gameId)
-        if session isnt empty
-            session.broadcastMu.Lock()
-            delete session.spectators[clientId]
-            delete session.playerEventSeqs[clientId]
-            session.broadcastMu.Unlock()
-    ep.wsHandler.UnregisterClient(clientId)
-    if gameId isnt empty
-        # Only seated players get a PLAYER_DISCONNECTED broadcast —
-        # spectators share this path and are not in the lobby.
         lobby := ep.lobbyMgr.getLobby(gameId)
         if lobby isnt empty
-            if lobby.hasPlayer(playerId)
-                ep.wsHandler.BroadcastToGame(gameId, JSONMap{
-                    "type": "PLAYER_DISCONNECTED",
-                    "game_id": gameId,
-                    "player_id": playerId,
-                    "player_name": playerName,
-                    "lobby": lobby.toDict(),
-                })
+            wasSeated = lobby.hasPlayer(playerId)
+    ep.lobbyMgr.removePlayerFromAll(playerId)
+    ep.coordinator.removePlayer(playerId)
+    # A seated player's own maps went with removePlayer; this drops a
+    # spectator binding keyed by the client id, if the id was also one.
+    ep.coordinator.detachFromGame(gameId, clientId)
+    ep.wsHandler.UnregisterClient(clientId)
+    # Only seated players get a PLAYER_DISCONNECTED broadcast — spectators
+    # share this path and are not in the lobby.
+    if wasSeated
+        lobby := ep.lobbyMgr.getLobby(gameId)
+        if lobby isnt empty
+            ep.wsHandler.BroadcastToGame(gameId, JSONMap{
+                "type": "PLAYER_DISCONNECTED",
+                "game_id": gameId,
+                "player_id": playerId,
+                "player_name": playerName,
+                "lobby": lobby.toDict(),
+            })
     log.Info("WebSocket client disconnected: {clientId}")
 
 func sendError on ep: reference WebSocketEndpoint(clientId: string, message: string)

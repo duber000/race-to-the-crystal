@@ -1,0 +1,182 @@
+petiole main
+
+import "stdlib/maps"
+import "stdlib/test"
+import "testing"
+
+# A started two-player game, wired the way NewGameServer wires it: one
+# coordinator, lobby manager and WebSocket handler shared by the HTTP handler
+# and the WebSocket endpoint.
+type LeaveHarness
+    http: reference HTTPHandler
+    ws: reference WebSocketEndpoint
+    registry: reference WebSocketHandler
+    coordinator: reference GameCoordinator
+    gameId: string
+    hostToken: string
+    guestId: string
+    guestToken: string
+
+func newStartedGame(t: reference testing.T) LeaveHarness
+    lm := NewLobbyManager()
+    gc := NewGameCoordinator(600, 600)
+    wsHandler := NewWebSocketHandler()
+    handler := NewHTTPHandler(reference of gc, reference of lm, reference of wsHandler, "test-secret", "")
+    endpoint := NewWebSocketEndpoint(
+        reference of gc,
+        reference of lm,
+        reference of wsHandler,
+        reference of handler,
+    )
+
+    host := handler.HandleCreateGame("", JSONMap{
+        "game_name": "T",
+        "player_name": "Alpha",
+        "max_players": 2,
+    }, "127.0.0.1"
+    )
+    test.AssertTrue(t, host.success)
+    gameId := maps.StringOr(host.data, "game_id", "")
+    hostToken := maps.StringOr(host.data, "token", "")
+    guest := handler.HandleJoinGame(gameId, JSONMap{"player_name": "Bravo"}, "127.0.0.2")
+    test.AssertTrue(t, guest.success)
+    guestId := maps.StringOr(guest.data, "player_id", "")
+    guestToken := maps.StringOr(guest.data, "token", "")
+    readied := handler.HandleReady(gameId, "Bearer " + hostToken, JSONMap{"ready": true})
+    test.AssertTrue(t, readied.success)
+    started := handler.HandleStartGame(gameId, "Bearer " + hostToken)
+    test.AssertTrue(t, started.success)
+
+    return LeaveHarness{
+        http: reference of handler,
+        ws: reference of endpoint,
+        registry: reference of wsHandler,
+        coordinator: reference of gc,
+        gameId: gameId,
+        hostToken: hostToken,
+        guestId: guestId,
+        guestToken: guestToken,
+    }
+
+# Leaving over HTTP detaches the player from the live session: no index maps
+# them to the game any more, the session stops counting them as a viewer,
+# and their token no longer authorises actions or chat in it.
+func TestHTTPLeaveDetachesPlayerFromSession(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+    test.AssertNotNil(t, g.coordinator.getPlayerSession(g.guestId))
+    _seat, seated := session.networkToGameId[g.guestId]
+    test.AssertTrue(t, seated)
+
+    left := g.http.HandleLeaveGame(g.gameId, "Bearer " + g.guestToken)
+    test.AssertTrue(t, left.success)
+
+    test.AssertNil(t, g.coordinator.getPlayerSession(g.guestId))
+    _seat, stillSeated := session.networkToGameId[g.guestId]
+    test.AssertFalse(t, stillSeated)
+    _seq, stillCounted := session.playerEventSeqs[g.guestId]
+    test.AssertFalse(t, stillCounted)
+    # The game itself carries on.
+    test.AssertNotNil(t, g.coordinator.getSession(g.gameId))
+
+    acted := g.http.HandleAction(g.gameId, "Bearer " + g.guestToken, JSONMap{"type": "END_TURN"})
+    test.AssertFalse(t, acted.success)
+    said := g.http.HandleSay(g.gameId, "Bearer " + g.guestToken, JSONMap{"text": "hello"})
+    test.AssertFalse(t, said.success)
+
+# A spectator who leaves is unbound too. The binding and its event counter
+# are what the broadcaster iterates, so a leaked one means every frame is
+# still built for a viewer who is gone.
+func TestHTTPLeaveDetachesSpectator(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+    spectated := g.http.HandleSpectate(g.gameId, JSONMap{"follow": "player_0"}, "127.0.0.3")
+    test.AssertTrue(t, spectated.success)
+    spectatorId := maps.StringOr(spectated.data, "spectator_id", "")
+    spectatorToken := maps.StringOr(spectated.data, "token", "")
+    test.AssertEqual(t, session.spectators[spectatorId], "player_0")
+
+    left := g.http.HandleLeaveGame(g.gameId, "Bearer " + spectatorToken)
+    test.AssertTrue(t, left.success)
+
+    _binding, stillBound := session.spectators[spectatorId]
+    test.AssertFalse(t, stillBound)
+    _seq, stillCounted := session.playerEventSeqs[spectatorId]
+    test.AssertFalse(t, stillCounted)
+
+# The WebSocket leave path detaches the same way. A seated player is bound
+# under its player id and a WebSocket spectator under its client id; both
+# must be gone from the session, and the registry must no longer place
+# either client in the game.
+func TestWSLeaveDetachesPlayerAndSpectator(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+
+    playerClient := NewWSClient("client-player")
+    g.registry.RegisterClient(reference of playerClient)
+    g.registry.SetClientIdentity("client-player", g.guestId, "Bravo", ClientTypeWEB_BROWSER)
+    g.registry.UpdateClientGameID("client-player", g.gameId)
+
+    spectatorClient := NewWSClient("client-spectator")
+    g.registry.RegisterClient(reference of spectatorClient)
+    g.registry.UpdateClientGameID("client-spectator", g.gameId)
+    seat, _seatName, bound := session.bindSpectator("client-spectator", "")
+    test.AssertTrue(t, bound)
+    test.AssertNotEqual(t, seat, "")
+
+    g.ws.handleLeaveGame("client-player", JSONMap{})
+    g.ws.handleLeaveGame("client-spectator", JSONMap{})
+
+    test.AssertNil(t, g.coordinator.getPlayerSession(g.guestId))
+    _seat, stillSeated := session.networkToGameId[g.guestId]
+    test.AssertFalse(t, stillSeated)
+    _binding, stillBound := session.spectators["client-spectator"]
+    test.AssertFalse(t, stillBound)
+    _seq, stillCounted := session.playerEventSeqs["client-spectator"]
+    test.AssertFalse(t, stillCounted)
+
+    playerGameId, _pid, _name := g.registry.ClientSnapshot("client-player")
+    test.AssertEqual(t, playerGameId, "")
+    spectatorGameId, _specPid, _specName := g.registry.ClientSnapshot("client-spectator")
+    test.AssertEqual(t, spectatorGameId, "")
+
+# A disconnect detaches a seated player from the lobby, the coordinator and
+# the session, and drops the client from the registry.
+func TestDisconnectDetachesSeatedPlayer(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+
+    client := NewWSClient("client-player")
+    g.registry.RegisterClient(reference of client)
+    g.registry.SetClientIdentity("client-player", g.guestId, "Bravo", ClientTypeWEB_BROWSER)
+    g.registry.UpdateClientGameID("client-player", g.gameId)
+
+    g.ws.handleClientDisconnect("client-player")
+
+    test.AssertNil(t, g.coordinator.getPlayerSession(g.guestId))
+    _seat, stillSeated := session.networkToGameId[g.guestId]
+    test.AssertFalse(t, stillSeated)
+    lobby := g.http.lobbyMgr.getLobby(g.gameId)
+    test.AssertNotNil(t, lobby)
+    if lobby isnt empty
+        test.AssertFalse(t, lobby.hasPlayer(g.guestId))
+    test.AssertEqual(t, g.registry.GetClientCount(), 0)
+
+# A late leave for a game the player has already left must not detach them
+# from the game they are in now.
+func TestDetachFromAnOldGameKeepsTheNewOne(t: reference testing.T)
+    g := newStartedGame(t)
+    g.coordinator.detachFromGame("some-old-game", g.guestId)
+    test.AssertNotNil(t, g.coordinator.getPlayerSession(g.guestId))

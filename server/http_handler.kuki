@@ -105,6 +105,17 @@ func HandleJoinGame on h: reference HTTPHandler(gameId: string, body: JSONMap, c
     # instead. Registering a client with no connection would only create a
     # phantom the broadcaster skips.
 
+    # Tell the browser seats about the new arrival — the same frame the
+    # WebSocket join path sends. Without it a host does not see an agent
+    # seat join until some other update happens to redraw the lobby.
+    h.wsHandler.BroadcastToGame(gameId, JSONMap{
+        "type": "PLAYER_JOINED",
+        "game_id": gameId,
+        "player_id": playerId,
+        "player_name": playerName,
+        "lobby": lobby.toDict(),
+    })
+
     token := CreatePlayerToken(playerId, gameId, h.jwtSecret, 24)
 
     return APIResponse{
@@ -403,7 +414,23 @@ func HandleLeaveGame on h: reference HTTPHandler(gameId: string, authHeader: str
         }
 
     playerId := payload.playerId
-    h.lobbyMgr.leaveLobby(gameId, playerId)
+    # Detach from the live session first — the same detachment the WebSocket
+    # leave path performs — so a departed player or spectator stops
+    # receiving state and events and can no longer act or chat in the game.
+    h.coordinator.detachFromGame(gameId, playerId)
+    left := h.lobbyMgr.leaveLobby(gameId, playerId)
+
+    # Tell the browser seats what changed. An HTTP player has no socket of
+    # its own, so this only reaches the WebSocket clients in the game.
+    if left
+        lobby := h.lobbyMgr.getLobby(gameId)
+        if lobby isnt empty
+            h.wsHandler.BroadcastToGame(gameId, JSONMap{
+                "type": "PLAYER_LEFT",
+                "game_id": gameId,
+                "player_id": playerId,
+                "lobby": lobby.toDict(),
+            })
 
     return APIResponse{success: true, message: "left game", data: empty JSONMap}
 

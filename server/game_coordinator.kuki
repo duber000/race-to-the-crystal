@@ -427,24 +427,42 @@ func endSession on gc: reference GameCoordinator(gameId: string) bool
     gc.mu.Unlock()
     return true
 
+# Detach one viewer id from a game, whichever way it was attached: a seated
+# player's network id (player → game index, seat map, event counter) or a
+# spectator's id (spectator binding, event counter). Safe for an id that is
+# not attached. The player → game entry is only cleared while it still names
+# this game, so a late leave for an old game cannot detach a player who has
+# already joined another.
+#
+# Both leave paths and a disconnect call this. Without it a departing player
+# kept receiving FULL_STATE and events for the old game and could still act
+# and chat in it.
+func detachFromGame on gc: reference GameCoordinator(gameId: string, viewerId: string)
+    if gameId is empty
+        return
+    gc.mu.Lock()
+    if gc.playerToGame[viewerId] equals gameId
+        delete gc.playerToGame[viewerId]
+    gc.mu.Unlock()
+    session := gc.getSession(gameId)
+    if session is empty
+        return
+    session.broadcastMu.Lock()
+    delete session.networkToGameId[viewerId]
+    # Also retire the per-viewer sequence counter so broadcasts stop
+    # allocating for a departed viewer.
+    delete session.playerEventSeqs[viewerId]
+    # If this id was spectating the game (HTTP spectate), drop that too.
+    delete session.spectators[viewerId]
+    session.broadcastMu.Unlock()
+
 func removePlayer on gc: reference GameCoordinator(playerId: string) string
     gc.mu.Lock()
     gameId, has := gc.playerToGame[playerId]
-    if not has
-        gc.mu.Unlock()
-        return ""
-    delete gc.playerToGame[playerId]
     gc.mu.Unlock()
-    session := gc.getSession(gameId)
-    if session isnt empty
-        session.broadcastMu.Lock()
-        delete session.networkToGameId[playerId]
-        # Also retire the per-player sequence counter so broadcasts stop
-        # allocating for a departed player.
-        delete session.playerEventSeqs[playerId]
-        # If this id was spectating the game (HTTP spectate), drop that too.
-        delete session.spectators[playerId]
-        session.broadcastMu.Unlock()
+    if not has
+        return ""
+    gc.detachFromGame(gameId, playerId)
     return gameId
 
 # Snapshot the ids of the live sessions, so a watchdog goroutine can range

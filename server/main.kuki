@@ -43,18 +43,31 @@ type GameServer
     httpHandler: HTTPHandler
     wsEndpoint: WebSocketEndpoint
 
-func NewGameServer(config: ServerConfig) (GameServer, error)
+# Build the server and wire both transports to it.
+#
+# The server is built as a reference from the start: it owns the
+# coordinator, the lobby manager and the WebSocket handler by value, and
+# the HTTP handler and the WebSocket endpoint each hold references into
+# those fields. Returning the struct by value would leave the two handlers
+# pointing into two different copies -- the same maps behind separate
+# mutexes, which is both split-brain state and a data race.
+#
+# The endpoint is composed here rather than in Start so that both
+# transports come from the one server, and so the composition can be
+# tested without binding a port.
+func NewGameServer(config: ServerConfig) (reference GameServer, error)
     if config.jwtSecret is empty
         sk, err := GenerateSecretKey()
         if err isnt empty
-            return GameServer{}, errs.Wrap(err, "failed to generate secret key")
+            return empty, errs.Wrap(err, "failed to generate secret key")
         config.jwtSecret = sk
 
-    gs := GameServer{
+    gs := reference of GameServer{
         config: config,
         lobbyMgr: NewLobbyManager(),
         wsHandler: NewWebSocketHandler(),
     }
+
     gs.coordinator = NewGameCoordinator(config.turnTimeoutSeconds, config.agentTurnTimeoutSeconds)
     gs.httpHandler = NewHTTPHandler(
         reference of gs.coordinator,
@@ -63,15 +76,15 @@ func NewGameServer(config: ServerConfig) (GameServer, error)
         config.jwtSecret,
         config.staticDir,
     )
-    return gs, empty
-
-func Start on gs: reference GameServer
     gs.wsEndpoint = NewWebSocketEndpoint(
         reference of gs.coordinator,
         reference of gs.lobbyMgr,
         reference of gs.wsHandler,
         reference of gs.httpHandler,
     )
+    return gs, empty
+
+func Start on gs: reference GameServer
     # Pass on turns that run out of time, so a stalled player cannot block
     # the match for everyone else.
     gs.wsEndpoint.startTurnWatchdog()

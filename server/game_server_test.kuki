@@ -1,0 +1,64 @@
+petiole main
+
+import "stdlib/maps"
+import "stdlib/test"
+import "testing"
+
+# Both transports are wired to the one server.
+#
+# The server owns the coordinator, the lobby manager and the WebSocket
+# handler by value, and the HTTP handler and the WebSocket endpoint hold
+# references into those fields. Returning the server by value used to leave
+# the two handlers pointing into different copies: the same maps behind
+# separate mutexes -- split-brain state and a data race.
+#
+# The identity checks pin the wiring. The create/join/start sequence then
+# checks that state written over HTTP is visible through the WebSocket
+# endpoint's own references.
+func TestGameServerSharesItsStateAcrossTransports(t: reference testing.T)
+    server, err := NewGameServer(ServerConfig{
+        httpPort: 0,
+        jwtSecret: "test-secret",
+        turnTimeoutSeconds: 600,
+        agentTurnTimeoutSeconds: 600,
+    })
+    test.AssertNoError(t, err)
+
+    test.AssertTrue(t, reference of server.coordinator equals server.httpHandler.coordinator)
+    test.AssertTrue(t, reference of server.lobbyMgr equals server.httpHandler.lobbyMgr)
+    test.AssertTrue(t, reference of server.wsHandler equals server.httpHandler.wsHandler)
+    test.AssertTrue(t, reference of server.coordinator equals server.wsEndpoint.coordinator)
+    test.AssertTrue(t, reference of server.lobbyMgr equals server.wsEndpoint.lobbyMgr)
+    test.AssertTrue(t, reference of server.wsHandler equals server.wsEndpoint.wsHandler)
+    test.AssertTrue(t, reference of server.httpHandler equals server.wsEndpoint.httpHandler)
+
+    # A lobby created and joined over HTTP must be visible through the
+    # WebSocket endpoint's own lobby manager -- that is what lets a browser
+    # see an agent seat join.
+    created := server.httpHandler.HandleCreateGame("", JSONMap{
+        "game_name": "T",
+        "player_name": "Alpha",
+        "max_players": 2,
+    }, "127.0.0.1"
+    )
+    test.AssertTrue(t, created.success)
+    gameId := maps.StringOr(created.data, "game_id", "")
+    hostToken := maps.StringOr(created.data, "token", "")
+
+    joined := server.httpHandler.HandleJoinGame(gameId, JSONMap{"player_name": "Bravo"}, "127.0.0.2")
+    test.AssertTrue(t, joined.success)
+
+    lobby := server.wsEndpoint.lobbyMgr.getLobby(gameId)
+    test.AssertNotNil(t, lobby)
+    if lobby is empty
+        return
+    test.AssertEqual(t, len(lobby.getPlayerList()), 2)
+
+    # Starting over HTTP must land the session in the coordinator that the
+    # WebSocket endpoint reads from.
+    readied := server.httpHandler.HandleReady(gameId, "Bearer " + hostToken, JSONMap{"ready": true})
+    test.AssertTrue(t, readied.success)
+    started := server.httpHandler.HandleStartGame(gameId, "Bearer " + hostToken)
+    test.AssertTrue(t, started.success)
+    session := server.wsEndpoint.coordinator.getSession(gameId)
+    test.AssertNotNil(t, session)
