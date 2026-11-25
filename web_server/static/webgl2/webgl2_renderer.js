@@ -1065,147 +1065,17 @@ class VanillaRenderer3D {
                 this.createToken3D(token, playerColor);
             }
         }
-
-        this.updatePhantomTokens(gameState);
     }
 
     filterVisibleTokens(gameState, allTokens) {
-        // Fog of war: the server masks the tokens a player cannot see.
-        const seen = allTokens.filter(
+        // Fog of war and the FOG_OF_WAR crystal effect are enforced by the
+        // server: a token the player may not see arrives masked (no
+        // position, is_visible false), and PHANTOM_ENEMIES illusions arrive
+        // as ordinary-looking enemy tokens. The client renders what it is
+        // given and decides nothing.
+        return allTokens.filter(
             (token) => token.is_visible !== false && token.position,
         );
-
-        if (!gameState.crystal?.active_effect) {
-            return seen;
-        }
-
-        const effect = gameState.crystal.active_effect;
-        const localPlayerId = this.localPlayerId;
-
-        if (effect.type === CRYSTAL_EFFECT.FOG_OF_WAR) {
-            return seen.filter((token) => token.player_id === localPlayerId);
-        }
-
-        return seen;
-    }
-
-    getPhantomTokens(gameState) {
-        if (!gameState.crystal?.active_effect || gameState.crystal.active_effect.type !== CRYSTAL_EFFECT.PHANTOM_ENEMIES) {
-            return [];
-        }
-
-        const phantoms = [];
-        const affectedPlayerId = gameState.crystal.active_effect.affected_player_id;
-        const localPlayerId = this.localPlayerId;
-
-        if (affectedPlayerId === localPlayerId) {
-            const player = gameState.players[affectedPlayerId];
-            if (!player) return [];
-
-            for (const tokenId of player.token_ids) {
-                const token = gameState.tokens[tokenId];
-                if (token && token.is_alive && token.is_deployed) {
-                    phantoms.push({
-                        phantom_id: `phantom_${tokenId}`,
-                        apparent_player_id: affectedPlayerId,
-                        apparent_health: token.health,
-                        position: token.position,
-                    });
-                }
-            }
-        }
-
-        return phantoms;
-    }
-
-    updatePhantomTokens(gameState) {
-        const phantoms = this.getPhantomTokens(gameState);
-        const phantomIds = new Set(phantoms.map((p) => p.phantom_id));
-
-        if (!this.phantomTokens3D) this.phantomTokens3D = new Map();
-
-        for (const [phantomId, record] of this.phantomTokens3D) {
-            if (!phantomIds.has(phantomId)) {
-                this.phantomTokens3D.delete(phantomId);
-            }
-        }
-
-        for (const phantom of phantoms) {
-            if (this.phantomTokens3D.has(phantom.phantom_id)) {
-                const record = this.phantomTokens3D.get(phantom.phantom_id);
-                record.targetX = phantom.position[0] * CELL_SIZE + CELL_SIZE / 2;
-                record.targetZ = phantom.position[1] * CELL_SIZE + CELL_SIZE / 2;
-            } else {
-                const player = gameState.players[phantom.apparent_player_id];
-                const colorIndex = player ? (player.color_index ?? player.color ?? 0) : 0;
-                const playerColor = PLAYER_COLORS[colorIndex % PLAYER_COLORS.length];
-                this.createPhantomToken3D(phantom, playerColor);
-            }
-        }
-    }
-
-    createToken3D(token, playerColor) {
-        const worldX = token.position[0] * CELL_SIZE + CELL_SIZE / 2;
-        const worldZ = token.position[1] * CELL_SIZE + CELL_SIZE / 2;
-
-        const record = {
-            id: token.id,
-            kind: 'lit',
-            mesh: this._mesh('hexToken', () => buildCylinder(CELL_SIZE * 0.35, TOKEN_HEIGHT, 6, true)),
-            pos: { x: worldX, y: TOKEN_CENTER_Y, z: worldZ },
-            rot: { x: 0, y: 0, z: 0 },
-            scale: { x: 1, y: 1, z: 1 },
-            color: [0.0, 0.0, 0.0],
-            emissive: playerColor.slice(),
-            alpha: 0.95,
-            metallic: 0.55,
-            roughness: 0.38,
-            colorKey: playerColor.join(','),
-            token,
-            hidden: false,
-            baseEmissive: playerColor.slice(),
-            label: {
-                width: CELL_SIZE * 0.6,
-                height: CELL_SIZE * 0.3,
-                texture: createHealthLabelTexture(this.gl, `${token.health}hp`, false),
-                isPhantom: false,
-            },
-        };
-        record.targetX = worldX;
-        record.targetZ = worldZ;
-        this.tokens3D.set(token.id, record);
-        return record;
-    }
-
-    createPhantomToken3D(phantom, playerColor) {
-        const worldX = phantom.position[0] * CELL_SIZE + CELL_SIZE / 2;
-        const worldZ = phantom.position[1] * CELL_SIZE + CELL_SIZE / 2;
-
-        const record = {
-            id: phantom.phantom_id,
-            kind: 'lit',
-            mesh: this._mesh('hexToken', () => buildCylinder(CELL_SIZE * 0.35, TOKEN_HEIGHT, 6, true)),
-            pos: { x: worldX, y: TOKEN_CENTER_Y, z: worldZ },
-            rot: { x: 0, y: 0, z: 0 },
-            scale: { x: 1, y: 1, z: 1 },
-            color: [0.0, 0.0, 0.0],
-            emissive: playerColor.slice(),
-            alpha: 0.4,
-            metallic: 0.3,
-            roughness: 0.5,
-            phantom: true,
-            flickerPhase: Math.random() * Math.PI * 2,
-            label: {
-                width: CELL_SIZE * 0.6,
-                height: CELL_SIZE * 0.3,
-                texture: createHealthLabelTexture(this.gl, `${phantom.apparent_health}hp`, true),
-                isPhantom: true,
-            },
-        };
-        record.targetX = worldX;
-        record.targetZ = worldZ;
-        this.phantomTokens3D.set(phantom.phantom_id, record);
-        return record;
     }
 
     updateTokenPosition(tokenId, token) {
@@ -1856,7 +1726,7 @@ class VanillaRenderer3D {
             ring.scale.z = 1 + 0.1 * Math.sin(t * 3);
         }
 
-        // Token / phantom position easing.
+        // Token position easing.
         const lerp = (record) => {
             if (record.targetX === undefined) return;
             const s = 1 - Math.exp(-dt * 8);
@@ -1864,11 +1734,6 @@ class VanillaRenderer3D {
             record.pos.z += (record.targetZ - record.pos.z) * s;
         };
         this.tokens3D.forEach(lerp);
-        if (this.phantomTokens3D) this.phantomTokens3D.forEach((record) => {
-            lerp(record);
-            // Phantom flicker.
-            record.alpha = 0.25 + 0.2 * (0.5 + 0.5 * Math.sin(t * 6 + record.flickerPhase));
-        });
 
         this._updateParticles(dt);
 
@@ -2116,32 +1981,6 @@ class VanillaRenderer3D {
                 alpha: alpha < 1 ? 0.7 : 1,
             });
         });
-        if (this.phantomTokens3D) {
-            this.phantomTokens3D.forEach((record) => {
-                transparent.push({
-                    kind: 'lit',
-                    mesh: record.mesh,
-                    pos: record.pos,
-                    rot: record.rot,
-                    scale: record.scale,
-                    color: record.color,
-                    emissive: record.emissive,
-                    alpha: record.alpha,
-                    metallic: record.metallic,
-                    roughness: record.roughness,
-                });
-                transparent.push({
-                    billboard: true,
-                    pos: { x: record.pos.x, y: TOKEN_CENTER_Y + TOKEN_HEIGHT / 2 + 8, z: record.pos.z },
-                    width: record.label.width,
-                    height: record.label.height,
-                    texture: record.label.texture,
-                    useMap: true,
-                    color: [1, 1, 1],
-                    alpha: 0.7,
-                });
-            });
-        }
 
         // Indicators.
         for (const m of this.validMoveMeshes) transparent.push(m);

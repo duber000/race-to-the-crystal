@@ -12,6 +12,9 @@ type Crystal
     holdingPlayerId: types.PlayerID
     holdingTokenIds: list of types.TokenID
     turnsHeld: int
+    # Tokens of more than one player stand on the crystal and nobody holds
+    # it: everyone's capture is being cancelled out.
+    contested: bool
     baseTokensRequired: int
     charge: map of types.PlayerID to int
 
@@ -21,6 +24,7 @@ func NewCrystal(position: types.Position) Crystal
         holdingPlayerId: "",
         holdingTokenIds: empty list of types.TokenID,
         turnsHeld: 0,
+        contested: false,
         baseTokensRequired: constants.CRYSTAL_BASE_TOKENS_REQUIRED,
         charge: empty map of types.PlayerID to int,
     }
@@ -63,6 +67,8 @@ func updateCaptureStatus on c: reference Crystal(tokensAtPos: list of TokenAtPos
     if found and dominantCount >= requiredTokens
         c.holdingPlayerId = dominantPlayer
         c.holdingTokenIds = counts[dominantPlayer]
+        c.turnsHeld = c.turnsHeld + 1
+        c.contested = false
         c.addCharge(dominantPlayer, constants.CRYSTAL_CHARGE_PER_HOLD)
         newCharge := c.charge[dominantPlayer]
         if newCharge >= constants.CRYSTAL_CHARGE_TARGET
@@ -70,12 +76,16 @@ func updateCaptureStatus on c: reference Crystal(tokensAtPos: list of TokenAtPos
     else
         c.holdingPlayerId = ""
         c.turnsHeld = 0
+        # Two players' tokens on the cell and nobody dominant enough to
+        # hold it: the crystal is being fought over, not won.
+        c.contested = len(counts) >= 2
 
     return CrystalOutcome{winnerId: "", isWinner: false}
 
 func resetCapture on c: reference Crystal
     c.holdingPlayerId = ""
     c.turnsHeld = 0
+    c.contested = false
     c.charge = empty map of types.PlayerID to int
     c.holdingTokenIds = empty list of types.TokenID
 
@@ -83,4 +93,4 @@ func getCaptureProgress on c: reference Crystal() (int, int)
     return c.turnsHeld, constants.CRYSTAL_CAPTURE_TURNS_REQUIRED
 
 func isContested on c: reference Crystal bool
-    return (c.holdingPlayerId is empty) and c.holdingTokenIds isnt empty
+    return c.contested

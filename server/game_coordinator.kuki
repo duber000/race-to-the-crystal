@@ -32,6 +32,14 @@ type GameSession
     # network payload served to players, and the spectator exception to
     # fog-of-war covers it. Only served once the match is finished.
     snapshots: list of JSONMap
+    # The most snapshots kept. Beyond that the log stops growing -- the
+    # replay keeps its beginning, the part a viewer needs -- and battleLog
+    # says so.
+    maxSnapshots: int
+    snapshotsTruncated: bool
+    # When the match ended, in seconds; 0 while it is running. Finished
+    # sessions are reaped FINISHED_GAME_TTL_SECONDS after this.
+    finishedAt: float64
     # Sequence number of the last event produced. This is the log index, not
     # a wire counter.
     eventSeq: int
@@ -82,6 +90,9 @@ func NewGameSession(gameId: string, lobby: reference GameLobby, turnTimeoutSecon
         apiMap: empty map of string to gamepkg.GameAPI,
         events: empty list of gamepkg.GameEvent,
         snapshots: empty list of JSONMap,
+        maxSnapshots: constants.MAX_BATTLE_SNAPSHOTS,
+        snapshotsTruncated: false,
+        finishedAt: 0.0,
         eventSeq: 0,
         playerEventSeqs: empty map of string to int,
         objectiveState: gamepkg.ObjectiveState{},
@@ -245,11 +256,22 @@ func recordEvents on s: reference GameSession(data: gamepkg.ActionResultData, le
     for e in events
         s.events = append(s.events, e)
     s.recordSnapshot(events)
+    # Stamp the end the moment it happens, so the reaper's clock starts at
+    # the finish rather than at the first sweep that notices it.
+    if s.finishedAt <= 0.0 and s.isGameOver()
+        s.finishedAt = time.Now().UnixNano() as float64 / 1e9
     return events
 
 # Append the current (unfiltered) state plus the events that produced it
 # to the battle-log snapshots.
 func recordSnapshot on s: reference GameSession(events: list of gamepkg.GameEvent)
+    if len(s.snapshots) >= s.maxSnapshots
+        if not s.snapshotsTruncated
+            s.snapshotsTruncated = true
+            log.Warn(
+                "Battle log for {s.gameId} stopped at {s.maxSnapshots} snapshots; the rest of the match is not recorded",
+            )
+        return
     eventDicts := empty list of JSONMap
     for e in events
         eventDicts = append(eventDicts, gamepkg.EventToDict(e))
@@ -273,6 +295,7 @@ func battleLog on s: reference GameSession JSONMap
         "game_name": s.gameName,
         "snapshots": s.snapshots,
         "events": eventDicts,
+        "truncated": s.snapshotsTruncated,
     }
 
 # The seat id a spectator request should follow, given the requested
@@ -392,6 +415,8 @@ type GameCoordinator
     # Turn timeouts handed to each new session.
     turnTimeoutSeconds: int
     agentTurnTimeoutSeconds: int
+    # How long a finished game is kept before it is reaped.
+    finishedGameTTLSeconds: int
 
 func NewGameCoordinator(turnTimeoutSeconds: int, agentTurnTimeoutSeconds: int) GameCoordinator
     return GameCoordinator{
@@ -399,6 +424,7 @@ func NewGameCoordinator(turnTimeoutSeconds: int, agentTurnTimeoutSeconds: int) G
         playerToGame: empty map of string to string,
         turnTimeoutSeconds: turnTimeoutSeconds,
         agentTurnTimeoutSeconds: agentTurnTimeoutSeconds,
+        finishedGameTTLSeconds: constants.FINISHED_GAME_TTL_SECONDS,
     }
 
 func createSession on gc: reference GameCoordinator(lobby: reference GameLobby) reference GameSession
@@ -442,6 +468,37 @@ func endSession on gc: reference GameCoordinator(gameId: string) bool
     delete gc.activeGames[gameId]
     gc.mu.Unlock()
     return true
+
+# Retire finished games whose TTL has passed: the session (and with it the
+# battle log) and every index to it. A match is kept for a while after it
+# ends because the replay download is served from the session; without a
+# TTL -- and with AI-vs-AI matches that never conclude on their own -- a
+# long-running server accumulated sessions, lobbies and snapshots forever.
+#
+# Returns the reaped game ids so the caller can drop their lobbies too.
+func reapFinished on gc: reference GameCoordinator(now: float64) list of string
+    reaped := empty list of string
+    for gid in gc.activeGameIds()
+        session := gc.getSession(gid)
+        if session is empty
+            continue
+        session.broadcastMu.Lock()
+        finished := session.isGameOver()
+        finishedAt := session.finishedAt
+        if finished and finishedAt <= 0.0
+            # Finished without a stamp (ended before stamps existed): the
+            # clock starts now rather than reaping a match that just ended.
+            session.finishedAt = now
+            finished = false
+        session.broadcastMu.Unlock()
+        if not finished
+            continue
+        if now - finishedAt < gc.finishedGameTTLSeconds as float64
+            continue
+        if gc.endSession(gid)
+            reaped = append(reaped, gid)
+            log.Info("Reaped finished game {gid} {gc.finishedGameTTLSeconds}s after it ended")
+    return reaped
 
 # Detach one viewer id from a game, whichever way it was attached: a seated
 # player's network id (player → game index, seat map, event counter) or a

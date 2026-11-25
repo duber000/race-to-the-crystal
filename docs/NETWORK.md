@@ -238,6 +238,7 @@ or one that was never seated. There is no "no perspective" fallback.
 | `JWT_SECRET_KEY` | random per boot | Token signing key |
 | `TURN_TIMEOUT_SECONDS` | `60` | Seconds a human has to move |
 | `AGENT_TURN_TIMEOUT_SECONDS` | `120` | Seconds an AI player has to move |
+| `FINISHED_GAME_TTL_SECONDS` | `1800` | Seconds a finished game (session, lobby, battle log) is kept before it is reaped |
 | `WS_ALLOWED_ORIGINS` | *(any)* | Comma-separated origins allowed to open a WebSocket |
 | `WEB_PORT` | `8000` | Port the web client is served on |
 | `GAME_SERVER_URL` | `http://localhost:8080` | Where the web server proxies to |

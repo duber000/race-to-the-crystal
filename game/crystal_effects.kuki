@@ -83,37 +83,44 @@ func endTurnUpdate on m: reference CrystalEffectsManager
     for _, peRef in m.playerEffects
         peRef.reduceAllDurations(1)
 
-func generatePhantomTokens on m: reference CrystalEffectsManager(affectedPlayerId: types.PlayerID, otherPlayerIds: list of types.PlayerID, bw: int, bh: int, occupied: map of types.Position to bool) list of PhantomToken
+# Scatter the illusion for a player under PHANTOM_ENEMIES: up to
+# PHANTOM_ENEMIES_COUNT phantoms on distinct candidate cells, each looking
+# like a token of one of the other players. The caller supplies the
+# candidates -- the cells the player can see, with nothing real standing in
+# them -- so the illusion is actually witnessed and never overlaps a real
+# token. Regenerated on every application; gone when the effect ends.
+func generatePhantomTokens on m: reference CrystalEffectsManager(affectedPlayerId: types.PlayerID, otherPlayerIds: list of types.PlayerID, candidates: list of types.Position) list of PhantomToken
     pe := m.getPlayerEffects(affectedPlayerId)
     pe.phantomTokens = empty list of PhantomToken
 
-    if not pe.hasEffect(enums.PHANTOM_ENEMIES)
+    if not pe.hasEffect(enums.PHANTOM_ENEMIES) or (otherPlayerIds is empty)
         return empty list of PhantomToken
 
-    for _ from 0 to constants.PHANTOM_ENEMIES_COUNT
-        for _ from 0 to 50
-            x := safeRandomInt(0, bw)
-            y := safeRandomInt(0, bh)
-            pos := types.Pos(x, y)
-
-            if pos not in occupied
-                apparentPlayer := random.ChoiceOr of types.PlayerID(otherPlayerIds, affectedPlayerId)
-
-                apparentHealth := random.Choice of int from constants.TOKEN_HEALTH_VALUES
-
-                phantom := PhantomToken{
-                    phantomId: m._next_phantom_id,
-                    apparentPlayerId: apparentPlayer,
-                    position: pos,
-                    apparentHealth: apparentHealth,
-                }
-
-                pe.phantomTokens = append(pe.phantomTokens, phantom)
-                m._next_phantom_id = m._next_phantom_id - 1
-                break
+    for pos in random.Sample(candidates, constants.PHANTOM_ENEMIES_COUNT)
+        apparentPlayer := random.Choice of types.PlayerID from otherPlayerIds
+        apparentHealth := random.Choice of int from constants.TOKEN_HEALTH_VALUES
+        pe.phantomTokens = append(pe.phantomTokens, PhantomToken{
+            phantomId: m._next_phantom_id,
+            apparentPlayerId: apparentPlayer,
+            position: pos,
+            apparentHealth: apparentHealth,
+        })
+        m._next_phantom_id = m._next_phantom_id - 1
 
     return pe.phantomTokens
 
+# The phantoms a player is being shown. Read-only: it never creates an
+# entry, because state is built for viewers who never had an effect.
+func phantomsFor on m: reference CrystalEffectsManager(playerId: types.PlayerID) list of PhantomToken
+    pe, ok := m.playerEffects[playerId]
+    if not ok
+        return empty list of PhantomToken
+    return pe.phantomTokens
+
+# Does the player live under a fog that hides every enemy token? Read-only,
+# like phantomsFor.
 func hasFogOfWar on m: reference CrystalEffectsManager(playerId: types.PlayerID) bool
-    pe := m.getPlayerEffects(playerId)
+    pe, ok := m.playerEffects[playerId]
+    if not ok
+        return false
     return pe.hasEffect(enums.FOG_OF_WAR)

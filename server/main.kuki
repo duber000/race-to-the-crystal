@@ -20,12 +20,16 @@ type ServerConfig
     # Agents get longer: a model may spend a while thinking before it acts.
     turnTimeoutSeconds: int
     agentTurnTimeoutSeconds: int
+    # How long a finished game -- its session, battle log and lobby -- is
+    # kept before the watchdog reaps it.
+    finishedGameTTLSeconds: int
 
 func ServerConfigFromEnv() ServerConfig
     httpPort := env.GetIntOr("HTTP_PORT", 8080) onerr panic "invalid HTTP_PORT: {error}"
     debug := env.GetBoolOr("DEBUG", false) onerr panic "invalid DEBUG: {error}"
     turnTimeout := env.GetIntOr("TURN_TIMEOUT_SECONDS", constants.TURN_TIMEOUT_SECONDS) onerr panic "invalid TURN_TIMEOUT_SECONDS: {error}"
     agentTimeout := env.GetIntOr("AGENT_TURN_TIMEOUT_SECONDS", constants.AGENT_TURN_TIMEOUT_SECONDS) onerr panic "invalid AGENT_TURN_TIMEOUT_SECONDS: {error}"
+    gameTTL := env.GetIntOr("FINISHED_GAME_TTL_SECONDS", constants.FINISHED_GAME_TTL_SECONDS) onerr panic "invalid FINISHED_GAME_TTL_SECONDS: {error}"
     return ServerConfig{
         httpPort: httpPort,
         staticDir: env.GetOr("STATIC_DIR", ""),
@@ -33,6 +37,7 @@ func ServerConfigFromEnv() ServerConfig
         debug: debug,
         turnTimeoutSeconds: turnTimeout,
         agentTurnTimeoutSeconds: agentTimeout,
+        finishedGameTTLSeconds: gameTTL,
     }
 
 type GameServer
@@ -69,6 +74,7 @@ func NewGameServer(config: ServerConfig) (reference GameServer, error)
     }
 
     gs.coordinator = NewGameCoordinator(config.turnTimeoutSeconds, config.agentTurnTimeoutSeconds)
+    gs.coordinator.finishedGameTTLSeconds = config.finishedGameTTLSeconds
     gs.httpHandler = NewHTTPHandler(
         reference of gs.coordinator,
         reference of gs.lobbyMgr,

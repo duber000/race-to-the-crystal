@@ -39,6 +39,15 @@ func visibilityDistance(ax: int, ay: int, bx: int, by: int) int
 # they own: a generator they are capturing, and the crystal they hold.
 func visibleCells on gs: reference GameState(viewer: types.PlayerID) map of string to bool
     cells := empty map of string to bool
+    for pos in gs.visiblePositions(viewer)
+        cells["{pos.X},{pos.Y}"] = true
+    return cells
+
+# The cells a viewer can see, as positions: the same set as visibleCells,
+# with repeats where sight overlaps. For callers that need coordinates, not
+# membership -- phantom placement, for one.
+func visiblePositions on gs: reference GameState(viewer: types.PlayerID) list of types.Position
+    result := empty list of types.Position
 
     for t in gs.GetPlayerTokens(viewer)
         for dx from -VISIBILITY_RADIUS through VISIBILITY_RADIUS
@@ -46,18 +55,18 @@ func visibleCells on gs: reference GameState(viewer: types.PlayerID) map of stri
                 x := t.position.X + dx
                 y := t.position.Y + dy
                 if x >= 0 and x < gs.board.width and y >= 0 and y < gs.board.height
-                    cells["{x},{y}"] = true
+                    result = append(result, types.Pos(x, y))
 
     for g in gs.generators
         if g.capturingPlayerId equals viewer
-            cells["{g.position.X},{g.position.Y}"] = true
+            result = append(result, g.position)
 
     if gs.crystalInstance isnt empty
         crys := dereference gs.crystalInstance
         if crys.holdingPlayerId equals viewer
-            cells["{crys.position.X},{crys.position.Y}"] = true
+            result = append(result, crys.position)
 
-    return cells
+    return result
 
 # Is a cell within a viewer's sight?
 func cellIsVisible(cells: map of string to bool, x: int, y: int) bool
@@ -73,11 +82,20 @@ func tokenIsVisible(token: reference Token, viewer: types.PlayerID, cells: map o
         return false
     return cellIsVisible(cells, token.position.X, token.position.Y)
 
+# Can the viewer see this token, crystal effects included? A player under
+# FOG_OF_WAR sees no enemy token at all, however close -- the effect
+# tightens the fog to their own tokens only. This is the check every
+# server-side path uses; tokenIsVisible is the geometry on its own.
+func tokenVisibleTo on gs: reference GameState(token: reference Token, viewer: types.PlayerID, cells: map of string to bool) bool
+    if token.playerId isnt viewer and gs.crystalEffects.hasFogOfWar(viewer)
+        return false
+    return tokenIsVisible(token, viewer, cells)
+
 # The token ids the viewer can see.
 func visibleTokenIds on gs: reference GameState(viewer: types.PlayerID, cells: map of string to bool) map of int to bool
     result := empty map of int to bool
     for tid, t in gs.tokens
-        if tokenIsVisible(t, viewer, cells)
+        if gs.tokenVisibleTo(t, viewer, cells)
             result[tid as int] = true
     return result
 
@@ -87,7 +105,7 @@ func visibleTokenIds on gs: reference GameState(viewer: types.PlayerID, cells: m
 func visibleTokenMap on gs: reference GameState(viewer: types.PlayerID, cells: map of string to bool) map of types.TokenID to reference Token
     result := empty map of types.TokenID to reference Token
     for tid, t in gs.tokens
-        if tokenIsVisible(t, viewer, cells)
+        if gs.tokenVisibleTo(t, viewer, cells)
             result[tid] = t
     return result
 
@@ -191,13 +209,31 @@ func threatMap on gs: reference GameState(viewer: types.PlayerID, cells: map of 
     for tid, t in gs.tokens
         if t.playerId equals viewer
             continue
-        if not tokenIsVisible(t, viewer, cells)
+        if not gs.tokenVisibleTo(t, viewer, cells)
             continue
         for c in attackableCellsFrom(t, gs.board.width, gs.board.height)
             key := "{c.X},{c.Y}"
             if not cellIsVisible(cells, c.X, c.Y)
                 continue
             threats[key] = append(threats[key], tid as int)
+
+    # A phantom threatens the cells next to it like the token it imitates,
+    # or the threat overlay would give the illusion away.
+    for p in gs.crystalEffects.phantomsFor(viewer)
+        standIn := Token{
+            id: p.phantomId as types.TokenID,
+            playerId: p.apparentPlayerId,
+            health: p.apparentHealth,
+            maxHealth: p.apparentHealth,
+            position: p.position,
+            isAlive: true,
+            isDeployed: true,
+        }
+        for c in attackableCellsFrom(reference of standIn, gs.board.width, gs.board.height)
+            key := "{c.X},{c.Y}"
+            if not cellIsVisible(cells, c.X, c.Y)
+                continue
+            threats[key] = append(threats[key], p.phantomId)
     return threats
 
 # The client-facing state dict for one viewer, with everything they may not
@@ -224,7 +260,7 @@ func VisibleStateDict on gs: reference GameState(viewer: types.PlayerID) StateDi
     tokensMap := empty map of string to StateDict
     for tid, t in gs.tokens
         d := tokenToDict(t)
-        if tokenIsVisible(t, viewer, cells)
+        if gs.tokenVisibleTo(t, viewer, cells)
             d["is_visible"] = true
         else
             # The viewer knows the token exists — it has an id and an owner —
@@ -234,6 +270,23 @@ func VisibleStateDict on gs: reference GameState(viewer: types.PlayerID) StateDi
             d["health"] = empty
             d["max_health"] = empty
         tokensMap["{tid}"] = d
+
+    # Phantoms ride the token map like any enemy token: the whole point is
+    # that the affected player cannot tell them from the real thing. They
+    # have negative ids, stand in no real cell's occupant list, cannot be
+    # acted on (the real rules refuse), and are only ever sent to the one
+    # player they fool.
+    for p in gs.crystalEffects.phantomsFor(viewer)
+        tokensMap["{p.phantomId}"] = StateDict{
+            "id": p.phantomId,
+            "player_id": p.apparentPlayerId as string,
+            "health": p.apparentHealth,
+            "max_health": p.apparentHealth,
+            "position": list of int{p.position.X, p.position.Y},
+            "is_alive": true,
+            "is_deployed": true,
+            "is_visible": true,
+        }
 
     gens := empty list of StateDict
     for g in gs.generators
@@ -301,7 +354,7 @@ func FilterEventForViewer on gs: reference GameState(e: GameEvent, viewer: types
             tRef := gs.GetToken(e.TokenID)
             if tRef is empty
                 return empty list of GameEvent
-            if not tokenIsVisible(tRef, viewer, cells)
+            if not gs.tokenVisibleTo(tRef, viewer, cells)
                 return empty list of GameEvent
             # An enemy stepping into view from the dark is not narrated. The
             # event carries where it came from, and that cell is still
@@ -315,18 +368,18 @@ func FilterEventForViewer on gs: reference GameState(e: GameEvent, viewer: types
             tRef := gs.GetToken(e.TokenID)
             if tRef is empty
                 return empty list of GameEvent
-            if not tokenIsVisible(tRef, viewer, cells)
+            if not gs.tokenVisibleTo(tRef, viewer, cells)
                 return empty list of GameEvent
             return list of GameEvent{e}
         when CombatResolved
             attackerVisible := false
             attackerRef := gs.GetToken(e.AttackerID)
             if attackerRef isnt empty
-                attackerVisible = tokenIsVisible(attackerRef, viewer, cells)
+                attackerVisible = gs.tokenVisibleTo(attackerRef, viewer, cells)
             defenderVisible := false
             defenderRef := gs.GetToken(e.DefenderID)
             if defenderRef isnt empty
-                defenderVisible = tokenIsVisible(defenderRef, viewer, cells)
+                defenderVisible = gs.tokenVisibleTo(defenderRef, viewer, cells)
 
             if not attackerVisible and not defenderVisible
                 return empty list of GameEvent
@@ -395,7 +448,11 @@ func FilterEventForViewer on gs: reference GameState(e: GameEvent, viewer: types
         when GameEnded
             return list of GameEvent{e}
         when CrystalCharged
-            inView := cellIsVisible(cells, e.Position[0], e.Position[1])
-            if not inView
+            # A player always learns their own charge, wherever they stand;
+            # anyone else's only with sight of the crystal -- the same rule
+            # as the charge map in the state.
+            if e.PlayerID equals viewer
+                return list of GameEvent{e}
+            if not cellIsVisible(cells, e.Position[0], e.Position[1])
                 return empty list of GameEvent
             return list of GameEvent{e}

@@ -770,6 +770,34 @@
     text-align: end;
   }
 
+  /* Crystal charge -- the win condition. The bar is the local player's
+     progress to the target; the text beside it names anyone else's charge
+     the fog lets them see. The width is set from ui_manager.js. */
+  #hud .charge-line {
+    align-items: center;
+  }
+
+  #hud .charge-bar {
+    flex: 1 1 auto;
+    height: 0.55rem;
+    border-radius: var(--radius-sm);
+    background: var(--ink-900);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+
+  #hud .charge-fill {
+    width: 0;
+    height: 100%;
+    background: var(--accent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #hud .charge-fill {
+      transition: width 200ms ease;
+    }
+  }
+
   #turn-timer {
     color: var(--accent-strong);
     font-weight: 700;
@@ -1743,6 +1771,17 @@
 
     body::before {
       display: none;
+    }
+
+    /* The charge fill is a colored block forced colors would strip; keep
+       it as a system Highlight so the bar still shows progress. */
+    #hud .charge-bar {
+      border: 1px solid CanvasText;
+    }
+
+    #hud .charge-fill {
+      background: Highlight;
+      forced-color-adjust: none;
     }
 
     :is(#connection-screen, #lobby-browser-screen, #waiting-room-screen,

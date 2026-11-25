@@ -1,7 +1,27 @@
-> **Note**: This document describes the earlier Python implementation and its
-> test suite. The current implementation lives in `game/crystal_effects.kuki`;
-> the command examples (`uv run pytest …`) are obsolete. Kept for historical
-> design reference.
+> **Note**: Most of this document describes the earlier Python
+> implementation and its test suite; the command examples (`uv run pytest …`)
+> are obsolete. Kept as the design reference. The current implementation is
+> `game/crystal_effects.kuki`, and it now follows this design end to end:
+>
+> - Every `CRYSTAL_RANDOM_EFFECT_ROUND_INTERVAL` rounds, one random effect
+>   lands on **all active players** at once (`GameState.triggerRandomCrystalEffect`,
+>   in seat order -- never a map-iteration pick of a single victim).
+> - `FOG_OF_WAR` hides every enemy token from the affected player, however
+>   close. `GameState.tokenVisibleTo` is the one check every state, event and
+>   action path goes through, and it consults the effect.
+> - `PHANTOM_ENEMIES` puts `PHANTOM_ENEMIES_COUNT` illusory enemy tokens on
+>   free cells *inside the affected player's sight*
+>   (`GameState.refreshPhantomsFor`), each looking like a token of another
+>   active player. `VisibleStateDict` injects them into that one viewer's
+>   token map with negative ids and no distinguishing flag, and into that
+>   viewer's threat map; they stand in no real cell's occupant list, are not
+>   tokens, and the real rules refuse any action against them.
+> - `DAMAGE_BOOST` and `SPEED_BOOST` are applied in combat and in
+>   `GetTokenMovementRange`.
+> - Durations tick down on every turn change; phantoms vanish with their
+>   effect and are re-scattered when it is applied again.
+> - The web client renders whatever the server sends and keeps no rules of
+>   its own; the old `crystal.active_effect` client branches were removed.
 
 # Crystal Effects System
 

@@ -4,7 +4,7 @@ title: AGENTS.md — race-to-the-crystal repository guide
 description: Architecture, commands, conventions, and vendored stdlib notes for agents working in race-to-the-crystal.
 tags: [agents, conventions, kukicha, ebitengine, game, webgl2, websocket, events]
 generated: { by: antigravity/gemini-3.8-flash, at: 2026-09-26T12:55:00-04:00 }
-updated: { by: goose, at: 2026-11-24T18:50:00-05:00 }
+updated: { by: goose, at: 2026-11-25T13:10:00-05:00 }
 verified:
 stale_after: 2027-02-08T00:00:00Z
 status: stable
@@ -205,6 +205,18 @@ moves from there (`legalMoveDestinations` in `state_manager.js`) rather than
 recomputing the rules — an earlier client-side table drifted from the
 server's and made legal moves unclickable.
 
+**Crystal effects are fog too.** Every `CRYSTAL_RANDOM_EFFECT_ROUND_INTERVAL`
+rounds one effect lands on *all* active players (`triggerRandomCrystalEffect`,
+seat order — never a map-iteration pick). `FOG_OF_WAR` hides every enemy
+token from the affected player; `tokenVisibleTo` is the single check every
+state, event and action path goes through, and it consults the effect.
+`PHANTOM_ENEMIES` puts `PHANTOM_ENEMIES_COUNT` illusory enemy tokens on
+free cells *inside the affected player's sight* (`refreshPhantomsFor`);
+`VisibleStateDict` injects them into that one viewer's token map with
+negative ids and no distinguishing flag — the point is that they are
+indistinguishable. They stand in no real cell's occupant list, are not
+tokens, and the real rules refuse any action against them. The client
+renders what it is sent and keeps no rules of its own.
 Every per-viewer state or action path resolves the viewer with
 `GameSession.viewerGamePid`, and an empty result is **refused**, never
 passed on: an empty viewer means "no perspective", which `VisibleStateDict`
@@ -253,6 +265,15 @@ turn cap, so the match idles in PLAYING forever. If you need a real
 (the HTTP create path returns a host token; the scripted player can drive
 capture/charge directly) or wait for a human seat. Do not wait for an AI
 duel to finish — it will not.
+
+#### Finished games are reaped on a TTL
+A finished match is **kept** for `FINISHED_GAME_TTL_SECONDS` (default 30
+min) and then retired by the watchdog: the session, every index to it, its
+lobby and its battle log. It cannot be dropped the moment it ends — the
+replay download (`/battle`) and the client's replay are served from the
+session's snapshots. Battle-log snapshots stop at `MAX_BATTLE_SNAPSHOTS`
+(the log keeps its beginning) and the log says `"truncated": true`. A
+running game is never reaped, however long it sits in PLAYING.
 
 #### Web client UI (`web_server/templates/index.html` + `web_server/static/index.css`)
 
@@ -500,6 +521,7 @@ The game server and web server read their configuration from the environment:
 | `JWT_SECRET_KEY` | random per boot | Token signing key |
 | `TURN_TIMEOUT_SECONDS` | `60` | Seconds a human has to move |
 | `AGENT_TURN_TIMEOUT_SECONDS` | `120` | Seconds an AI player has to move |
+| `FINISHED_GAME_TTL_SECONDS` | `1800` | Seconds a finished game is kept before it is reaped |
 | `WS_ALLOWED_ORIGINS` | *(any)* | Comma-separated origins allowed to open a WebSocket |
 | `WEB_PORT` | `8000` | Web client port |
 | `GAME_SERVER_URL` | `http://localhost:8080` | Where the web server proxies to |

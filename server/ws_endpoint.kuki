@@ -67,7 +67,8 @@ func NewWebSocketEndpoint(coordinator: reference GameCoordinator, lobbyMgr: refe
         httpHandler: httpHandler,
     }
 
-# Start the watchdog that passes on stalled turns.
+# Start the watchdog that passes on stalled turns, and retires finished
+# games once their TTL has passed.
 #
 # Without it, a player who stops acting — a disconnected human, or an agent
 # that never replies — blocks the whole match for everyone else.
@@ -76,6 +77,7 @@ func startTurnWatchdog on ep: reference WebSocketEndpoint
         for true
             time.Sleep(time.Second)
             ep.checkTurnTimeouts()
+            ep.reapFinishedGames(time.Now().UnixNano() as float64 / 1e9)
 
 # Pass on any turn that has run out of time.
 func checkTurnTimeouts on ep: reference WebSocketEndpoint
@@ -98,6 +100,13 @@ func checkTurnTimeouts on ep: reference WebSocketEndpoint
         if remaining isnt 0
             continue
         ep.timeOutTurn(session)
+
+# Retire finished games past their TTL, and their lobbies with them.
+func reapFinishedGames on ep: reference WebSocketEndpoint(now: float64) list of string
+    reaped := ep.coordinator.reapFinished(now)
+    for gid in reaped
+        ep.lobbyMgr.removeLobby(gid)
+    return reaped
 
 # Pass on a turn that ran out of time.
 func timeOutTurn on ep: reference WebSocketEndpoint(session: reference GameSession)

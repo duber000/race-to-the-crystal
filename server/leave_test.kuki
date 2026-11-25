@@ -7,7 +7,7 @@ import "testing"
 # A started two-player game, wired the way NewGameServer wires it: one
 # coordinator, lobby manager and WebSocket handler shared by the HTTP handler
 # and the WebSocket endpoint.
-type LeaveHarness
+type GameHarness
     http: reference HTTPHandler
     ws: reference WebSocketEndpoint
     registry: reference WebSocketHandler
@@ -17,7 +17,7 @@ type LeaveHarness
     guestId: string
     guestToken: string
 
-func newStartedGame(t: reference testing.T) LeaveHarness
+func newStartedGame(t: reference testing.T) GameHarness
     lm := NewLobbyManager()
     gc := NewGameCoordinator(600, 600)
     wsHandler := NewWebSocketHandler()
@@ -47,7 +47,7 @@ func newStartedGame(t: reference testing.T) LeaveHarness
     started := handler.HandleStartGame(gameId, "Bearer " + hostToken)
     test.AssertTrue(t, started.success)
 
-    return LeaveHarness{
+    return GameHarness{
         http: reference of handler,
         ws: reference of endpoint,
         registry: reference of wsHandler,

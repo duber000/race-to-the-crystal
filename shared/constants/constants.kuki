@@ -53,6 +53,14 @@ const PHANTOM_ENEMIES_COUNT = 3
 
 const CRYSTAL_RANDOM_EFFECT_ROUND_INTERVAL = 5
 
+# How long a finished game's session -- and with it its battle log -- is
+# kept after the match ends, and the most battle-log snapshots a game
+# records. Without both, a long-running server accumulates sessions,
+# lobbies and snapshots without bound.
+const FINISHED_GAME_TTL_SECONDS = 1800
+
+const MAX_BATTLE_SNAPSHOTS = 1000
+
 const CRYSTAL_DAMAGE_BOOST_MULTIPLIER = 1.5
 
 const CRYSTAL_SPEED_BOOST_AMOUNT = 1

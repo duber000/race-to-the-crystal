@@ -1,7 +1,10 @@
 petiole game
 
+import "race-to-the-crystal/shared/constants" as constants
 import "race-to-the-crystal/shared/enums" as enums
 import "race-to-the-crystal/shared/types" as types
+import "stdlib/maps"
+import "stdlib/sort"
 
 # ==========================================================================
 # Game events — the vocabulary shared by the server (which produces them)
@@ -305,6 +308,7 @@ type CrystalState
     HoldingPlayerID: types.PlayerID
     TurnsHeld: int
     IsContested: bool
+    Charge: map of types.PlayerID to int
 
 type ObjectiveState
     Generators: list of GeneratorState
@@ -336,16 +340,27 @@ func ObjectiveStateOf(gs: reference GameState) ObjectiveState
         HoldingPlayerID: "",
         TurnsHeld: 0,
         IsContested: false,
+        Charge: empty map of types.PlayerID to int,
     }
-    if gs.crystalInstance isnt empty
+    crys := gs.crystalInstance
+    if crys isnt empty
         crystal = CrystalState{
-            Position: list of int{gs.crystalInstance.position.X, gs.crystalInstance.position.Y},
-            HoldingPlayerID: gs.crystalInstance.holdingPlayerId,
-            TurnsHeld: gs.crystalInstance.turnsHeld,
-            IsContested: gs.crystalInstance.isContested(),
+            Position: list of int{crys.position.X, crys.position.Y},
+            HoldingPlayerID: crys.holdingPlayerId,
+            TurnsHeld: crys.turnsHeld,
+            IsContested: crys.isContested(),
+            Charge: crystalChargeSnapshot(crys),
         }
 
     return ObjectiveState{Generators: gens, Crystal: crystal}
+
+# A copy of the crystal's charge map, so a snapshot never aliases the live
+# one and a diff sees real before-and-after values.
+func crystalChargeSnapshot(c: reference Crystal) map of types.PlayerID to int
+    result := empty map of types.PlayerID to int
+    for pid, amount in c.charge
+        result[pid] = amount
+    return result
 
 # Events describing what changed between two objective snapshots.
 func ObjectiveEventsBetween(before: ObjectiveState, after: ObjectiveState) list of GameEvent
@@ -381,5 +396,20 @@ func ObjectiveEventsBetween(before: ObjectiveState, after: ObjectiveState) list 
             TurnsHeld: after.Crystal.TurnsHeld,
             IsContested: after.Crystal.IsContested,
         })
+
+    # Charge is the win condition and only ever rises: anyone who gained
+    # some across this action is told. Seat order, so the order is stable.
+    for pid in sort.ByKey(
+        maps.Keys(after.Crystal.Charge),
+        (pid: types.PlayerID) => playerIdIndex(pid as string),
+    )
+        gained := after.Crystal.Charge[pid] - before.Crystal.Charge[pid]
+        if gained > 0
+            events = append(events, CrystalCharged{
+                PlayerID: pid,
+                Charge: after.Crystal.Charge[pid],
+                ChargeTarget: constants.CRYSTAL_CHARGE_TARGET,
+                Position: after.Crystal.Position,
+            })
 
     return events

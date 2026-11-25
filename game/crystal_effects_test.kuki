@@ -1,0 +1,266 @@
+petiole game
+
+import "race-to-the-crystal/shared/constants" as constants
+import "race-to-the-crystal/shared/enums" as enums
+import "race-to-the-crystal/shared/types"
+import "stdlib/test"
+import "testing"
+
+# A started two-player game.
+func newEffectGame() reference GameState
+    gs := CreateGame(2)
+    gs.StartGame()
+    return reference of gs
+
+# The token dicts in a state, keyed by id as text.
+func stateTokens(state: StateDict) map of string to StateDict
+    tokensVal := state["tokens"]
+    if tokensVal is map of string to StateDict as tokens
+        return tokens
+    return empty map of string to StateDict
+
+# The ids of the phantom tokens in a state (negative ids).
+func phantomIdsIn(state: StateDict) list of int
+    result := empty list of int
+    for _key, d in stateTokens(state)
+        if d["id"] is int as id
+            if id < 0
+                result = append(result, id)
+    return result
+
+# Does the threat map list this token id against any cell?
+func threatMapLists(state: StateDict, tokenId: int) bool
+    threatsVal := state["threat_map"]
+    if threatsVal is map of string to list of int as threats
+        for _cell, ids in threats
+            for id in ids
+                if id equals tokenId
+                    return true
+    return false
+
+# Every active player gets the same effect at once, and the record of the
+# trigger names no single victim. It used to land on whichever player a map
+# iteration happened to yield first -- nondeterministic, and sometimes an
+# inactive one.
+func TestCrystalEffectHitsEveryActivePlayer(t: reference testing.T)
+    gs := newEffectGame()
+    _pid, effect, ok := gs.triggerRandomCrystalEffect()
+    test.AssertTrue(t, ok)
+    for pid in gs.getActivePlayers()
+        test.AssertTrue(
+            t,
+            gs.crystalEffects.getPlayerEffects(pid).hasEffect(effect),
+            "player {pid} should be under {effect}",
+        )
+
+    event := gs.lastTriggeredCrystalEffect
+    test.AssertNotNil(t, event)
+    if event isnt empty
+        test.AssertTrue(t, event.playerId is empty)
+        test.AssertTrue(t, event.effectType equals effect)
+
+    # A player who is out of the game is left alone.
+    gs2 := newEffectGame()
+    pRef := gs2.GetPlayer(types.PlayerID("player_1"))
+    if pRef isnt empty
+        pRef.isActive = false
+    _pid2, effect2, _ok2 := gs2.triggerRandomCrystalEffect()
+    test.AssertTrue(
+        t,
+        gs2.crystalEffects.getPlayerEffects(types.PlayerID("player_0")).hasEffect(effect2),
+    )
+    test.AssertFalse(
+        t,
+        gs2.crystalEffects.getPlayerEffects(types.PlayerID("player_1")).hasEffect(effect2),
+    )
+
+# Phantoms appear only where the affected player can see, never on a real
+# token, each on its own cell, looking like the other player's tokens, with
+# negative ids.
+func TestPhantomsLandInSightOnFreeCells(t: reference testing.T)
+    gs := newEffectGame()
+    placeToken(gs, types.PlayerID("player_0"), 0, 5, 5)
+    gs.crystalEffects.applyEffect(
+        types.PlayerID("player_0"),
+        enums.PHANTOM_ENEMIES,
+        gs.turnNumber,
+        constants.CRYSTAL_EFFECT_INITIAL_DURATION,
+    )
+    phantoms := gs.refreshPhantomsFor(types.PlayerID("player_0"))
+    test.AssertEqual(t, len(phantoms), constants.PHANTOM_ENEMIES_COUNT)
+
+    cells := gs.visibleCells(types.PlayerID("player_0"))
+    seen := empty map of types.Position to bool
+    for p in phantoms
+        test.AssertTrue(t, p.phantomId < 0)
+        test.AssertTrue(t, p.apparentPlayerId equals types.PlayerID("player_1"))
+        test.AssertTrue(t, p.apparentHealth in constants.TOKEN_HEALTH_VALUES)
+        test.AssertTrue(
+            t,
+            cellIsVisible(cells, p.position.X, p.position.Y),
+            "phantom out of sight at ({p.position.X},{p.position.Y})",
+        )
+        test.AssertFalse(t, seen[p.position], "two phantoms on one cell")
+        seen[p.position] = true
+        cell := gs.board.getCellAt(p.position)
+        test.AssertNotNil(t, cell)
+        if cell isnt empty
+            test.AssertFalse(t, cell.isOccupied())
+
+# With nowhere to stand, there is no illusion -- and none once the effect
+# has run out.
+func TestPhantomsNeedRoomAndExpireWithTheEffect(t: reference testing.T)
+    gs := newEffectGame()
+    # Nothing deployed: the player sees no cell, so no illusion can appear.
+    for _tid, tok in gs.tokens
+        if tok.playerId equals types.PlayerID("player_0")
+            tok.isDeployed = false
+    gs.crystalEffects.applyEffect(
+        types.PlayerID("player_0"),
+        enums.PHANTOM_ENEMIES,
+        gs.turnNumber,
+        1,
+    )
+    test.AssertEqual(t, len(gs.refreshPhantomsFor(types.PlayerID("player_0"))), 0)
+
+    placeToken(gs, types.PlayerID("player_0"), 0, 5, 5)
+    test.AssertEqual(
+        t,
+        len(gs.refreshPhantomsFor(types.PlayerID("player_0"))),
+        constants.PHANTOM_ENEMIES_COUNT,
+    )
+    gs.crystalEffects.endTurnUpdate()
+    test.AssertEqual(t, len(gs.crystalEffects.phantomsFor(types.PlayerID("player_0"))), 0)
+
+# The illusion is sent to the affected player only, as ordinary-looking
+# enemy tokens that threaten their neighbours like the tokens they imitate;
+# everyone else's state is untouched, and no real token is created.
+func TestPhantomsAppearOnlyInTheAffectedPlayersState(t: reference testing.T)
+    gs := newEffectGame()
+    placeToken(gs, types.PlayerID("player_0"), 0, 5, 5)
+    gs.crystalEffects.applyEffect(
+        types.PlayerID("player_0"),
+        enums.PHANTOM_ENEMIES,
+        gs.turnNumber,
+        constants.CRYSTAL_EFFECT_INITIAL_DURATION,
+    )
+    phantoms := gs.refreshPhantomsFor(types.PlayerID("player_0"))
+    test.AssertEqual(t, len(phantoms), constants.PHANTOM_ENEMIES_COUNT)
+
+    state := gs.VisibleStateDict(types.PlayerID("player_0"))
+    test.AssertEqual(t, len(phantomIdsIn(state)), constants.PHANTOM_ENEMIES_COUNT)
+    test.AssertEqual(t, len(stateTokens(state)), len(gs.tokens) + constants.PHANTOM_ENEMIES_COUNT)
+    for p in phantoms
+        d := stateTokens(state)["{p.phantomId}"]
+        test.AssertEqual(t, d["player_id"], "player_1")
+        test.AssertEqual(t, d["position"], list of int{p.position.X, p.position.Y})
+        test.AssertEqual(t, d["health"], p.apparentHealth)
+        test.AssertEqual(t, d["max_health"], p.apparentHealth)
+        test.AssertEqual(t, d["is_visible"], true)
+        test.AssertTrue(t, threatMapLists(state, p.phantomId))
+
+    other := gs.VisibleStateDict(types.PlayerID("player_1"))
+    test.AssertEqual(t, len(phantomIdsIn(other)), 0)
+
+# Under the FOG_OF_WAR effect a player sees no enemy token at all, however
+# close -- in the state, in the action list, and in the event stream -- while
+# everyone else's view is untouched.
+func TestFogOfWarEffectHidesEveryEnemy(t: reference testing.T)
+    gs := newEffectGame()
+    placeToken(gs, types.PlayerID("player_0"), 0, 5, 5)
+    placeToken(gs, types.PlayerID("player_1"), 20, 6, 5)
+    # Adjacent: visible before the effect.
+    test.AssertEqual(
+        t,
+        stateToken(gs.VisibleStateDict(types.PlayerID("player_0")), 20)["is_visible"],
+        true,
+    )
+
+    gs.crystalEffects.applyEffect(
+        types.PlayerID("player_0"),
+        enums.FOG_OF_WAR,
+        gs.turnNumber,
+        constants.CRYSTAL_EFFECT_INITIAL_DURATION,
+    )
+
+    d := stateToken(gs.VisibleStateDict(types.PlayerID("player_0")), 20)
+    test.AssertEqual(t, d["is_visible"], false)
+    test.AssertEqual(t, d["position"], empty)
+    test.AssertEqual(t, visibleOccupants(gs, types.PlayerID("player_0"), 6, 5), empty list of int)
+    # The enemy's move right next to them is not narrated.
+    moved := TokenMoved{
+        TokenID: 20,
+        OldPosition: list of int{7, 5},
+        NewPosition: list of int{6, 5},
+    }
+    test.AssertEqual(t, len(gs.FilterEventForViewer(moved, types.PlayerID("player_0"))), 0)
+    # In ACTION phase the adjacent enemy is not offered as a target.
+    gs.turnPhase = enums.ACTION
+    test.AssertFalse(
+        t,
+        hasActionOfKind(listVisibleActions(gs, types.PlayerID("player_0")).Actions, "ATTACK"),
+    )
+    # The other player, not under the fog, still sees player 0's token.
+    test.AssertEqual(
+        t,
+        stateToken(gs.VisibleStateDict(types.PlayerID("player_1")), 0)["is_visible"],
+        true,
+    )
+
+# Holding the crystal is counted, and a cell fought over by two players with
+# nobody dominant is contested. Neither was true before.
+func TestCrystalCountsTurnsHeldAndContested(t: reference testing.T)
+    gs := newEffectGame()
+    crys := gs.crystalInstance
+    test.AssertNotNil(t, crys)
+    if crys is empty
+        return
+    two := list of TokenAtPos{
+        TokenAtPos{tokenId: 0, playerId: types.PlayerID("player_0")},
+        TokenAtPos{tokenId: 1, playerId: types.PlayerID("player_0")},
+    }
+    crys.updateCaptureStatus(two, 0)
+    test.AssertEqual(t, crys.turnsHeld, 1)
+    test.AssertFalse(t, crys.isContested())
+    crys.updateCaptureStatus(two, 0)
+    test.AssertEqual(t, crys.turnsHeld, 2)
+
+    # One token each: nobody holds it, and it is contested.
+    split := list of TokenAtPos{
+        TokenAtPos{tokenId: 0, playerId: types.PlayerID("player_0")},
+        TokenAtPos{tokenId: 20, playerId: types.PlayerID("player_1")},
+    }
+    crys.updateCaptureStatus(split, 0)
+    test.AssertEqual(t, crys.turnsHeld, 0)
+    test.AssertTrue(t, crys.isContested())
+    test.AssertTrue(t, crys.holdingPlayerId is empty)
+
+# A gain of charge -- the win condition -- is an event: for the player who
+# gained it wherever they stand, for anyone else only with sight of the
+# crystal.
+func TestChargeGainEmitsCrystalCharged(t: reference testing.T)
+    gs := newEffectGame()
+    placeToken(gs, types.PlayerID("player_0"), 0, 0, 0)
+    placeToken(gs, types.PlayerID("player_1"), 20, 17, 17)
+    crys := gs.crystalInstance
+    if crys is empty
+        return
+
+    before := ObjectiveStateOf(gs)
+    crys.addCharge(types.PlayerID("player_0"), 10)
+    after := ObjectiveStateOf(gs)
+    events := ObjectiveEventsBetween(before, after)
+    test.AssertEqual(t, len(events), 1)
+    if events[0] is CrystalCharged as charged
+        test.AssertTrue(t, charged.PlayerID equals types.PlayerID("player_0"))
+        test.AssertEqual(t, charged.Charge, 10)
+        test.AssertEqual(t, charged.ChargeTarget, constants.CRYSTAL_CHARGE_TARGET)
+        # Delivered to the player who gained; the crystal is far from
+        # player 1, so player 1 does not learn of it.
+        test.AssertEqual(t, len(gs.FilterEventForViewer(charged, types.PlayerID("player_0"))), 1)
+        test.AssertEqual(t, len(gs.FilterEventForViewer(charged, types.PlayerID("player_1"))), 0)
+    else
+        test.AssertTrue(t, false, "expected a CrystalCharged event")
+
+    # Nothing gained, nothing said.
+    test.AssertEqual(t, len(ObjectiveEventsBetween(after, ObjectiveStateOf(gs))), 0)

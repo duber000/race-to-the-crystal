@@ -586,25 +586,53 @@ class UIManager {
      */
     _updateCrystalStatus(gameState) {
         const el = document.getElementById("crystalStatus");
-        if (!el) return;
+        if (el) {
+            const crystal = gameState.crystal;
+            if (!crystal) {
+                el.textContent = "Crystal unclaimed";
+            } else {
+                const holderId = crystal.controlling_player_id || crystal.holding_player_id;
+                const holder = holderId ? gameState.players?.[holderId] : null;
+                const required = crystal.base_tokens_required ?? 0;
+                const held = (crystal.holding_token_ids || []).length;
+                el.textContent = holder
+                    ? `${holder.name || holderId} holds the crystal (${held}/${required} tokens)`
+                    : `Crystal unclaimed (needs ${required} tokens)`;
+            }
+        }
+        this._updateCrystalCharge(gameState);
+    }
+
+    /**
+     * The win condition is charge, not turns held: a bar for the local
+     * player's progress to the target, and the charge of anyone else the
+     * fog lets them see (the server masks the map unless the crystal is in
+     * sight; a player always sees their own).
+     */
+    _updateCrystalCharge(gameState) {
+        const fill = document.getElementById("crystalChargeFill");
+        const bar = document.getElementById("crystalChargeBar");
+        const text = document.getElementById("crystalChargeText");
+        if (!fill || !bar || !text) return;
 
         const crystal = gameState.crystal;
-        if (!crystal) {
-            el.textContent = "Crystal unclaimed";
-            return;
-        }
+        const target = crystal?.charge_target ?? 0;
+        const charge = crystal?.charge ?? {};
+        const myId = gameState.your_player_id || gameState.perspective_player_id;
+        const mine = charge[myId] ?? 0;
+        const pct = target > 0 ? Math.min(100, Math.round((mine / target) * 100)) : 0;
 
-        const holderId = crystal.controlling_player_id || crystal.holding_player_id;
-        const holder = holderId ? gameState.players?.[holderId] : null;
-        const required = crystal.base_tokens_required ?? 0;
-        const held = (crystal.holding_token_ids || []).length;
+        fill.style.width = `${pct}%`;
+        bar.setAttribute("aria-valuemax", String(target));
+        bar.setAttribute("aria-valuenow", String(mine));
 
-        if (!holder) {
-            el.textContent = `Crystal unclaimed (needs ${required} tokens)`;
-            return;
-        }
-
-        el.textContent = `${holder.name || holderId} controls crystal (${held}/${required} tokens, ${crystal.turns_held} turn${crystal.turns_held === 1 ? "" : "s"})`;
+        const seat = (pid) => gameState.players?.[pid]?.color_index ?? 0;
+        const name = (pid) => gameState.players?.[pid]?.name || pid;
+        const others = Object.entries(charge)
+            .filter(([pid]) => pid !== myId)
+            .sort(([a], [b]) => seat(a) - seat(b))
+            .map(([pid, n]) => `${name(pid)} ${n}/${target}`);
+        text.textContent = [`you ${mine}/${target}`, ...others].join(" · ");
     }
 
     /**

@@ -36,6 +36,8 @@ func hasActionOfKind(actions: list of ActionResponse, kind: string) bool
     for a in actions
         if kind equals "DEPLOY" and a is DeployAction
             return true
+        if kind equals "ATTACK" and a is AttackAction
+            return true
         if kind equals "END_TURN" and a is EndTurnAction
             return true
     return false

@@ -381,8 +381,15 @@ func calculateNextPlayerIndex on gs: reference GameState(active: list of types.P
             break
     return (currentIdx + 1) % len(active)
 
+# Every CRYSTAL_RANDOM_EFFECT_ROUND_INTERVAL rounds the same random effect
+# lands on every active player at once: one shared constraint, never a
+# random single victim (docs/CRYSTAL_EFFECTS.md). Active players in seat
+# order, so nothing here depends on map iteration.
+#
+# The returned player id is empty because everyone is affected.
 func triggerRandomCrystalEffect on gs: reference GameState() (types.PlayerID, enums.CrystalEffect, bool)
-    if gs.players is empty
+    active := gs.getActivePlayers()
+    if active is empty
         return types.PlayerID(""), "", false
 
     effects := list of enums.CrystalEffect{
@@ -392,20 +399,43 @@ func triggerRandomCrystalEffect on gs: reference GameState() (types.PlayerID, en
         enums.SPEED_BOOST,
     }
     effect := random.Choice of enums.CrystalEffect from effects
-    targetPlayer := types.PlayerID("")
+    for pid in active
+        gs.crystalEffects.applyEffect(
+            pid,
+            effect,
+            gs.turnNumber,
+            constants.CRYSTAL_EFFECT_INITIAL_DURATION,
+        )
+        if effect equals enums.PHANTOM_ENEMIES
+            gs.refreshPhantomsFor(pid)
 
-    for pid in gs.players
-        targetPlayer = pid
-        break
+    gs.lastTriggeredCrystalEffect = CrystalEvent{playerId: types.PlayerID(""), effectType: effect}
+    return types.PlayerID(""), effect, true
 
-    gs.crystalEffects.applyEffect(
-        targetPlayer,
-        effect,
-        gs.turnNumber,
-        constants.CRYSTAL_EFFECT_INITIAL_DURATION,
-    )
-    gs.lastTriggeredCrystalEffect = CrystalEvent{playerId: targetPlayer, effectType: effect}
-    return targetPlayer, effect, true
+# The cells a phantom may stand in for a player: the ones they can see, so
+# the illusion is actually witnessed, with nothing real standing there.
+func phantomCandidateCells on gs: reference GameState(playerId: types.PlayerID) list of types.Position
+    result := empty list of types.Position
+    seen := empty map of types.Position to bool
+    for pos in gs.visiblePositions(playerId)
+        if seen[pos]
+            continue
+        seen[pos] = true
+        cell := gs.board.getCellAt(pos)
+        if cell isnt empty
+            if not cell.isOccupied()
+                result = append(result, pos)
+    return result
+
+# (Re)scatter a player's phantoms, and return them. The players they may
+# appear to belong to are the other active players; which one each imitates
+# is the roll inside generatePhantomTokens.
+func refreshPhantomsFor on gs: reference GameState(playerId: types.PlayerID) list of PhantomToken
+    others := empty list of types.PlayerID
+    for pid in gs.getActivePlayers()
+        if pid isnt playerId
+            others = append(others, pid)
+    return gs.crystalEffects.generatePhantomTokens(playerId, others, gs.phantomCandidateCells(playerId))
 
 # The player with the most tokens on a cell, and how many they have.
 #

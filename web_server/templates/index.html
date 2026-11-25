@@ -127,6 +127,13 @@
             <div class="status-line">Current Player: <span id="currentPlayer">-</span></div>
             <div class="status-line">Time Left: <span id="turn-timer" class="hidden"></span></div>
             <div class="status-line">Crystal: <span id="crystalStatus">Crystal unclaimed</span></div>
+            <div class="status-line charge-line">
+                <span id="crystalChargeLabel">Your charge:</span>
+                <div class="charge-bar" id="crystalChargeBar" role="progressbar" aria-labelledby="crystalChargeLabel" aria-valuemin="0" aria-valuemax="80" aria-valuenow="0">
+                    <div class="charge-fill" id="crystalChargeFill"></div>
+                </div>
+                <span id="crystalChargeText">0/80</span>
+            </div>
             <div id="playersList"></div>
         </div>
     </details>

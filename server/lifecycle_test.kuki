@@ -1,0 +1,86 @@
+petiole main
+
+import "race-to-the-crystal/game" as gamepkg
+import "race-to-the-crystal/shared/constants" as constants
+import "race-to-the-crystal/shared/types"
+import "stdlib/test"
+import "testing"
+
+# Drive a session to a win: park player_0's tokens on the crystal and end
+# turns until the charge reaches the target.
+func playToWin(t: reference testing.T, session: reference GameSession)
+    gs := reference of session.gameState
+    crystalRef := gs.CrystalInstance()
+    test.AssertNotNil(t, crystalRef)
+    if crystalRef is empty
+        return
+    crystalPos := crystalRef.Position()
+    for _, health in constants.TOKEN_HEALTH_VALUES
+        for i from 0 to 20
+            if gs.DeployToken(types.PlayerID("player_0"), health, crystalPos) is empty
+                break
+    for i from 0 to 40
+        if session.isGameOver()
+            break
+        ok, _message, _, _ := session.executeGameAction(session.turnNetworkPlayerId, gamepkg.NewEndTurnAction())
+        test.AssertTrue(t, ok)
+    test.AssertTrue(t, session.isGameOver())
+
+# A finished game is kept for its TTL -- the replay download is served from
+# the session -- and then retired with its lobby and its indexes.
+func TestFinishedGamesAreReapedAfterTheirTTL(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+    playToWin(t, session)
+    test.AssertTrue(t, session.finishedAt > 0.0)
+    ttl := g.coordinator.finishedGameTTLSeconds as float64
+
+    # Still there while the TTL runs.
+    test.AssertEqual(t, len(g.ws.reapFinishedGames(session.finishedAt + ttl - 1.0)), 0)
+    test.AssertNotNil(t, g.coordinator.getSession(g.gameId))
+    test.AssertNotNil(t, g.ws.lobbyMgr.getLobby(g.gameId))
+
+    # Then gone.
+    reaped := g.ws.reapFinishedGames(session.finishedAt + ttl + 1.0)
+    test.AssertEqual(t, reaped, list of string{g.gameId})
+    test.AssertNil(t, g.coordinator.getSession(g.gameId))
+    test.AssertNil(t, g.coordinator.getPlayerSession(g.guestId))
+    test.AssertNil(t, g.ws.lobbyMgr.getLobby(g.gameId))
+
+# An unfinished game is never reaped, however long it runs.
+func TestRunningGamesAreNeverReaped(t: reference testing.T)
+    g := newStartedGame(t)
+    reaped := g.ws.reapFinishedGames(1.0e12)
+    test.AssertEqual(t, len(reaped), 0)
+    test.AssertNotNil(t, g.coordinator.getSession(g.gameId))
+    test.AssertNotNil(t, g.ws.lobbyMgr.getLobby(g.gameId))
+
+# The battle log stops growing at the cap and says so: a replay keeps its
+# beginning, and the server does not keep every state of every action
+# forever.
+func TestBattleSnapshotsAreCapped(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+    test.AssertEqual(t, len(session.snapshots), 1)
+    session.maxSnapshots = 3
+
+    for i from 0 to 5
+        ok, _message, _, _ := session.executeGameAction(session.turnNetworkPlayerId, gamepkg.NewEndTurnAction())
+        test.AssertTrue(t, ok)
+
+    test.AssertEqual(t, len(session.snapshots), 3)
+    test.AssertTrue(t, session.snapshotsTruncated)
+    log := session.battleLog()
+    test.AssertEqual(t, log["truncated"], true)
+    # The event log itself is complete.
+    eventsVal := log["events"]
+    if eventsVal is list of JSONMap as logged
+        test.AssertEqual(t, len(logged), len(session.events))
+    else
+        test.AssertTrue(t, false, "battle log events missing")

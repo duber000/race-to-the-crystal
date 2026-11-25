@@ -402,6 +402,16 @@ func finishGame on lm: reference LobbyManager(gameId: string) bool
     lobby.setStatus(GameStatus.FINISHED)
     return true
 
+# Drop a lobby outright -- for a game the coordinator has retired. Finished
+# lobbies are hidden from every list but were never removed.
+func removeLobby on lm: reference LobbyManager(gameId: string) bool
+    lm.mu.Lock()
+    defer lm.mu.Unlock()
+    _, has := lm.lobbies[gameId]
+    if has
+        delete lm.lobbies[gameId]
+    return has
+
 func listAvailableLobbies on lm: reference LobbyManager list of JSONMap
     lm.mu.Lock()
     defer lm.mu.Unlock()
