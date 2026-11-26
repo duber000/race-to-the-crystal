@@ -15,6 +15,18 @@ const CONNECTION_WINDOW_SECONDS = 60
 # client (or botnet) cannot exhaust file descriptors on the server.
 const MAX_WS_CLIENTS = 512
 
+# Spectators a single game takes. Every one is an entry in two session maps
+# for as long as the session lives, and a running game is never reaped. A
+# WebSocket spectator is released on disconnect; an HTTP one only on leave,
+# so without a cap an idling match could collect them without end.
+const MAX_SPECTATORS_PER_GAME = 64
+
+# Radio chatter: a burst of five, then one message a second. Chat is
+# broadcast to every seat in the game, so it is held tighter than actions.
+const MAX_CHAT_PER_SECOND = 1
+
+const MAX_CHAT_BURST = 5
+
 # Sweep at most once a minute; drop entries idle for over an hour so the
 # limiter's maps cannot grow without bound.
 const SWEEP_INTERVAL_SECONDS = 60
@@ -92,6 +104,7 @@ func GetCount on sw: reference SlidingWindowCounter int
 type RateLimiter
     ipConnections: map of string to reference SlidingWindowCounter
     playerActions: map of string to reference TokenBucket
+    playerChat: map of string to reference TokenBucket
     playerGameCreation: map of string to reference SlidingWindowCounter
     activeConnections: map of string to int
     # Guards every map and counter above — handlers on many goroutines
@@ -103,6 +116,7 @@ func NewRateLimiter() RateLimiter
     return RateLimiter{
         ipConnections: empty map of string to reference SlidingWindowCounter,
         playerActions: empty map of string to reference TokenBucket,
+        playerChat: empty map of string to reference TokenBucket,
         playerGameCreation: empty map of string to reference SlidingWindowCounter,
         activeConnections: empty map of string to int,
         lastSweep: 0.0,
@@ -120,6 +134,10 @@ func sweepLocked on rl: reference RateLimiter
     for playerId, bucket in rl.playerActions
         if bucket.lastRefill < actionCutoff and bucket.tokens >= bucket.capacity as float64
             delete rl.playerActions[playerId]
+
+    for playerId, bucket in rl.playerChat
+        if bucket.lastRefill < actionCutoff and bucket.tokens >= bucket.capacity as float64
+            delete rl.playerChat[playerId]
 
     for ip, counter in rl.ipConnections
         counter.pruneBefore(now - CONNECTION_WINDOW_SECONDS as float64)
@@ -164,6 +182,15 @@ func getGameCreationCounter on rl: reference RateLimiter(playerId: string) refer
     newCounter := reference of NewSlidingWindowCounter(MAX_GAMES_CREATED_PER_HOUR, 3600)
     rl.playerGameCreation[playerId] = newCounter
     return newCounter
+
+func getChatBucket on rl: reference RateLimiter(playerId: string) reference TokenBucket
+    rl.sweepLocked()
+    bucket := rl.playerChat[playerId]
+    if bucket isnt empty
+        return bucket
+    newBucket := reference of NewTokenBucket(MAX_CHAT_BURST, MAX_CHAT_PER_SECOND as float64)
+    rl.playerChat[playerId] = newBucket
+    return newBucket
 
 func CheckConnection on rl: reference RateLimiter(ipAddress: string) bool
     rl.mu.Lock()
@@ -212,10 +239,20 @@ func CheckGameCreation on rl: reference RateLimiter(playerId: string) bool
         return false
     return true
 
+# Radio chatter, per player.
+func CheckChat on rl: reference RateLimiter(playerId: string) bool
+    rl.mu.Lock()
+    defer rl.mu.Unlock()
+    bucket := rl.getChatBucket(playerId)
+    if not bucket.Consume(1)
+        return false
+    return true
+
 func CleanupPlayer on rl: reference RateLimiter(playerId: string)
     rl.mu.Lock()
     defer rl.mu.Unlock()
     delete rl.playerActions[playerId]
+    delete rl.playerChat[playerId]
     delete rl.playerGameCreation[playerId]
 
 func GetStats on rl: reference RateLimiter JSONMap

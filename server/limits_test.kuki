@@ -1,0 +1,72 @@
+petiole main
+
+import "stdlib/string" as strpkg
+import "stdlib/test"
+import "testing"
+
+# Seat-cam is unauthenticated by design, so it is held to the same
+# per-address limit a join is: one address cannot mint spectator tokens
+# without end.
+func TestSpectateIsRateLimitedPerAddress(t: reference testing.T)
+    g := newStartedGame(t)
+    allowed := 0
+    for i from 0 to MAX_CONNECTIONS_PER_IP + 3
+        result := g.http.HandleSpectate(g.gameId, JSONMap{}, "203.0.113.9")
+        if result.success
+            allowed = allowed + 1
+    test.AssertEqual(t, allowed, MAX_CONNECTIONS_PER_IP)
+
+# A session keeps every HTTP spectator until the match is reaped, and a
+# running game is never reaped: a game takes at most
+# MAX_SPECTATORS_PER_GAME. (Addresses are limited per minute, so the calls
+# are spread over enough of them.)
+func TestSpectateCapPerGame(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+
+    bound := 0
+    for i from 0 to MAX_SPECTATORS_PER_GAME
+        subnet := i / MAX_CONNECTIONS_PER_IP
+        ip := "198.51.100.{subnet}"
+        if g.http.HandleSpectate(g.gameId, JSONMap{}, ip).success
+            bound = bound + 1
+    test.AssertEqual(t, bound, MAX_SPECTATORS_PER_GAME)
+
+    refused := g.http.HandleSpectate(g.gameId, JSONMap{}, "192.0.2.1")
+    test.AssertFalse(t, refused.success)
+    test.AssertEqual(t, refused.message, "spectator limit reached for this game")
+
+# A bad follow seat is still reported as such, not as the cap.
+func TestSpectateUnknownSeatIsNotReportedAsTheCap(t: reference testing.T)
+    g := newStartedGame(t)
+    refused := g.http.HandleSpectate(g.gameId, JSONMap{"follow": "player_9"}, "203.0.113.10")
+    test.AssertFalse(t, refused.success)
+    test.AssertTrue(t, strpkg.HasPrefix(refused.message, "invalid follow seat"))
+
+# Radio chatter is broadcast to every seat in the game, so it is rate
+# limited like actions: a burst of five, then one a second.
+func TestSayIsRateLimited(t: reference testing.T)
+    g := newStartedGame(t)
+    sent := 0
+    for i from 0 to MAX_CHAT_BURST + 3
+        result := g.http.HandleSay(g.gameId, "Bearer " + g.guestToken, JSONMap{"text": "hello"})
+        if result.success
+            sent = sent + 1
+    test.AssertEqual(t, sent, MAX_CHAT_BURST)
+
+# A token is proof of a seat in the game it names. HandleSay used to resolve
+# the session by player id alone, so a token for one game could post chat
+# into whatever game the player currently sat in.
+func TestSayNeedsTheGameThePlayerSitsIn(t: reference testing.T)
+    g := newStartedGame(t)
+    elsewhere := CreatePlayerToken(g.guestId, "some-other-game", "test-secret", 24)
+    result := g.http.HandleSay("some-other-game", "Bearer " + elsewhere, JSONMap{"text": "hi"})
+    test.AssertFalse(t, result.success)
+    test.AssertEqual(t, result.message, "not in this game")
+
+    # The player's real game still works.
+    ok := g.http.HandleSay(g.gameId, "Bearer " + g.guestToken, JSONMap{"text": "hi"})
+    test.AssertTrue(t, ok.success)

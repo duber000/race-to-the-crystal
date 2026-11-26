@@ -138,16 +138,28 @@ func Start on ws: reference WebServer
     log.Info("Serving static files from {ws.config.staticDir}")
     log.Info("Proxying API to {ws.config.gameServerUrl}")
 
+    # ReadHeaderTimeout alone leaves the rest of the request untimed: a client
+    # could send its headers and then hold the connection open indefinitely.
+    # These cover the whole request and the idle keep-alive. The proxied
+    # WebSocket is hijacked out of this server by ReverseProxy at the upgrade,
+    # so none of them apply to it; the proxied /ws carries the game server's
+    # own deadlines. WriteTimeout is generous: the largest static asset is a
+    # few hundred kilobytes, but a slow link is a slow link.
     server := http.Server{
         Addr: addr,
         Handler: mux,
         ReadHeaderTimeout: 10 * time.Second,
+        ReadTimeout: 15 * time.Second,
+        WriteTimeout: 60 * time.Second,
+        IdleTimeout: 120 * time.Second,
     }
 
     go
         err := server.ListenAndServe()
-        if err isnt empty
-            log.Error("HTTP server error: {err}")
+        # A failed bind (port already taken) must not look like a running
+        # server: exit, so a supervisor restarts it and the failure is visible.
+        if err isnt empty and err isnt http.ErrServerClosed
+            log.Fatal("Web server error: {err}")
 
     ch := make(channel of bool)
     signal.OnInterrupt(() =>

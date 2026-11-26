@@ -103,16 +103,29 @@ func Start on gs: reference GameServer
     addr := ":{gs.config.httpPort}"
     log.Info("Starting HTTP server on {addr}")
 
+    # ReadHeaderTimeout alone leaves the rest of the request untimed: a client
+    # could send its headers and then hold the connection open indefinitely.
+    # These cover the whole request and the idle keep-alive. A WebSocket is
+    # hijacked out of the server at the upgrade, so none of them apply to it
+    # -- it carries its own deadlines (ws_endpoint.kuki). WriteTimeout is
+    # generous because the battle-log download can run to many megabytes.
     server := http.Server{
         Addr: addr,
         Handler: mux,
         ReadHeaderTimeout: 10 * time.Second,
+        ReadTimeout: 15 * time.Second,
+        WriteTimeout: 60 * time.Second,
+        IdleTimeout: 120 * time.Second,
     }
 
     go
         err := server.ListenAndServe()
-        if err isnt empty
-            log.Error("HTTP server error: {err}")
+        # A failed bind (port already taken) must not look like a running
+        # server. This used to log the error and then wait for a signal that
+        # would never come; now the process exits, so a supervisor restarts
+        # it and the failure is visible.
+        if err isnt empty and err isnt http.ErrServerClosed
+            log.Fatal("HTTP server error: {err}")
 
     log.Info("Server started. Press Ctrl+C to stop.")
 
@@ -341,7 +354,14 @@ func handleSpectateRoute on gs: reference GameServer(response: httphelper.Respon
     request.DecodeLimit(65536, reference of body) onerr
         body = empty JSONMap
 
-    result := gs.httpHandler.HandleSpectate(gameId, body, "")
+    # Seat-cam is unauthenticated, so the address is the only thing to hold
+    # it to a limit by.
+    ip := gs.httpHandler.GetClientIP(
+        request.RemoteAddr(),
+        request.GetHeader("X-Forwarded-For"),
+        request.GetHeader("X-Real-IP"),
+    )
+    result := gs.httpHandler.HandleSpectate(gameId, body, ip)
     gs.writeAPIResponse(response, result)
 
 func handleBattleRoute on gs: reference GameServer(response: httphelper.Response, request: httphelper.Request)

@@ -6,6 +6,7 @@ import "stdlib/json" as jsonpkg
 import "stdlib/log"
 import "stdlib/string" as strpkg
 import "sync"
+import "time"
 
 import "github.com/gorilla/websocket"
 
@@ -13,6 +14,9 @@ import "github.com/gorilla/websocket"
 # frame for a 18x18 board with 80 tokens is tens of kilobytes, so a
 # kilobyte-sized cap would reject legitimate traffic.
 const MAX_MESSAGE_SIZE = 262144
+
+# How long a single control-frame write may take before it is abandoned.
+const WS_WRITE_WAIT = 10 * time.Second
 
 type WSClient
     clientId: string
@@ -137,10 +141,13 @@ func SendToClient on wh: reference WebSocketHandler(clientId: string, data: JSON
         return false
     if client.conn is empty
         return false
+    var conn: reference websocket.Conn = client.conn
     jsonBytes := jsonpkg.Bytes(data) onerr return false
     client.writeMu.Lock()
     defer client.writeMu.Unlock()
-    var err: error = client.conn.WriteMessage(websocket.TextMessage, jsonBytes)
+    # Bound the write: a stalled client must not hold this lock (and the
+    # caller) indefinitely.
+    var err: error = writeTextWithDeadline(conn, jsonBytes)
     if err isnt empty
         log.Debug("WebSocket send to {clientId} failed: {err}")
         return false
@@ -160,11 +167,33 @@ func BroadcastToGame on wh: reference WebSocketHandler(gameId: string, data: JSO
     for client in matches
         if client.conn is empty
             continue
+        var conn: reference websocket.Conn = client.conn
         client.writeMu.Lock()
-        var err: error = client.conn.WriteMessage(websocket.TextMessage, jsonBytes)
+        # Same bound as SendToClient: one stalled client must not hold up
+        # the rest of the game's broadcast.
+        var err: error = writeTextWithDeadline(conn, jsonBytes)
         client.writeMu.Unlock()
         if err isnt empty
             log.Debug("WebSocket broadcast failed: {err}")
+
+# Write one text frame with a deadline, on a connection known to be open.
+# Without the deadline a stalled client holds writeMu (and whoever is
+# broadcasting) indefinitely. After a write times out gorilla marks the
+# connection corrupt, and the read side gives up within WS_PONG_WAIT.
+func writeTextWithDeadline(conn: reference websocket.Conn, payload: list of byte) error
+    conn.SetWriteDeadline(time.Now().Add(WS_WRITE_WAIT)) onerr discard
+    return conn.WriteMessage(websocket.TextMessage, payload)
+
+# A protocol-level ping, through writeMu like every other write (gorilla
+# allows one concurrent writer per connection). Browsers answer a ping with
+# a pong automatically, which is what tells the read loop the connection is
+# still alive (HandleWebSocket, ws_endpoint.kuki).
+func sendPing on c: reference WSClient error
+    c.writeMu.Lock()
+    defer c.writeMu.Unlock()
+    if c.conn is empty
+        return error "connection closed"
+    return c.conn.WriteControl(websocket.PingMessage, empty list of byte, time.Now().Add(WS_WRITE_WAIT))
 
 func ProcessMessage on wh: reference WebSocketHandler(clientId: string, rawData: string) JSONMap
     data := empty JSONMap

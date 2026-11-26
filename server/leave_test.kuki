@@ -134,7 +134,7 @@ func TestWSLeaveDetachesPlayerAndSpectator(t: reference testing.T)
     spectatorClient := NewWSClient("client-spectator")
     g.registry.RegisterClient(reference of spectatorClient)
     g.registry.UpdateClientGameID("client-spectator", g.gameId)
-    seat, _seatName, bound := session.bindSpectator("client-spectator", "")
+    seat, _seatName, bound, _why := session.bindSpectator("client-spectator", "")
     test.AssertTrue(t, bound)
     test.AssertNotEqual(t, seat, "")
 

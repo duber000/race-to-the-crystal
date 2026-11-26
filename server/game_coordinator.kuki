@@ -300,10 +300,19 @@ func battleLog on s: reference GameSession JSONMap
 
 # The seat id a spectator request should follow, given the requested
 # `follow` value ("player_0", ...). Empty follow means "random seat".
-# Returns (seatPid, seatName, ok). Caller must NOT hold broadcastMu.
-func bindSpectator on s: reference GameSession(spectatorId: string, follow: string) (string, string, bool)
+# Returns (seatPid, seatName, ok, reason): ok is false with a reason when
+# the game has no room for another spectator, and with an empty reason when
+# the requested seat does not exist. Caller must NOT hold broadcastMu.
+func bindSpectator on s: reference GameSession(spectatorId: string, follow: string) (string, string, bool, string)
     s.broadcastMu.Lock()
     defer s.broadcastMu.Unlock()
+
+    # A session keeps every spectator until it is reaped or the spectator
+    # leaves, and a running game is never reaped: cap how many it takes.
+    # Re-binding an id already bound adds nothing.
+    _, rebinding := s.spectators[spectatorId]
+    if not rebinding and len(s.spectators) >= MAX_SPECTATORS_PER_GAME
+        return "", "", false, "spectator limit reached for this game"
 
     seats := empty list of string
     seatNames := empty map of string to string
@@ -321,7 +330,7 @@ func bindSpectator on s: reference GameSession(spectatorId: string, follow: stri
         # below then mirrors the empty-lobby outcome.
         seat = random.ChoiceOr(seats, "")
         if seat is empty
-            return "", "", false
+            return "", "", false, ""
     else
         found := false
         for candidate in seats
@@ -329,13 +338,13 @@ func bindSpectator on s: reference GameSession(spectatorId: string, follow: stri
                 found = true
                 break
         if not found
-            return "", "", false
+            return "", "", false, ""
 
     s.spectators[spectatorId] = seat
     if _, ok := s.playerEventSeqs[spectatorId]; not ok
         s.playerEventSeqs[spectatorId] = 0
 
-    return seat, seatNames[seat], true
+    return seat, seatNames[seat], true, ""
 
 # The game seat a network viewer id is attached to: the seat a spectator
 # follows, or a seated player's own. Empty when the id is not a viewer of

@@ -20,6 +20,14 @@ var wsUpgrader = websocket.Upgrader{
     CheckOrigin: checkWsOrigin,
 }
 
+# A connection is given this long to show a sign of life -- any frame, or the
+# pong a browser sends automatically in answer to the server's ping -- before
+# its read is abandoned and its slot in the client cap is released. The ping
+# period is shorter, so a healthy idle connection is prompted in time.
+const WS_PONG_WAIT = 60 * time.Second
+
+const WS_PING_PERIOD = 25 * time.Second
+
 # Origins allowed to open a WebSocket. Empty means "any origin", which is
 # the default for a local server; set WS_ALLOWED_ORIGINS in a deployment to
 # lock it down.
@@ -195,19 +203,46 @@ func HandleWebSocket on ep: reference WebSocketEndpoint(response: httphelper.Res
     # Enforce a cap on the messages a client may send. Without it a client
     # could stream an arbitrarily large frame at the server.
     conn.SetReadLimit(MAX_MESSAGE_SIZE)
+    # A connection nobody is on the other end of must not hold a slot in the
+    # client cap forever: with no deadline, 512 dead sockets could fill the
+    # cap and lock every live player out. The read deadline closes it unless
+    # something arrives in time -- any frame, or the pong a browser sends
+    # automatically in answer to the server's ping.
+    conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT)) onerr discard
+    conn.SetPongHandler((_data: string) =>
+        return conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT))
+    )
     clientId := random.String(16)
     client := NewWSClient(clientId)
     client.conn = conn
     client.ipAddress = ip
-    ep.wsHandler.RegisterClient(reference of client)
+    clientRef := reference of client
+    ep.wsHandler.RegisterClient(clientRef)
     log.Info("WebSocket client connected: {clientId}")
+    # Keep a healthy idle connection alive by prompting pongs. Stops when the
+    # read loop ends (close stopPings) or when a ping fails to write.
+    stopPings := make(channel of bool)
+    go
+        ticker := time.NewTicker(WS_PING_PERIOD)
+        defer ticker.Stop()
+        for true
+            select
+                when receive from stopPings
+                    return
+                when receive from ticker.C
+                    pingErr := clientRef.sendPing()
+                    if pingErr isnt empty
+                        return
     defer conn.Close()
     for true
         _, raw, rerr := conn.ReadMessage()
         readErr := rerr as error
         if readErr isnt empty
             break
+        # Any frame is proof of life, the same as a pong.
+        conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT)) onerr discard
         ep.handleClientMessage(clientId, raw as string)
+    close stopPings
     ep.httpHandler.rateLimiter.ReleaseWsConnection(ip)
     ep.handleClientDisconnect(clientId)
 
@@ -492,10 +527,12 @@ func handleSpectate on ep: reference WebSocketEndpoint(clientId: string, data: J
         if fv is string as fs
             follow = fs
     ep.wsHandler.UpdateClientGameID(clientId, gameId)
-    seatPid, seatName, ok := session.bindSpectator(clientId, follow)
+    seatPid, seatName, ok, why := session.bindSpectator(clientId, follow)
     if not ok
-        valid := session.validSpectatorSeats()
-        ep.sendError(clientId, "invalid follow seat (valid: {valid})")
+        if why is empty
+            valid := session.validSpectatorSeats()
+            why = "invalid follow seat (valid: {valid})"
+        ep.sendError(clientId, why)
         ep.wsHandler.UpdateClientGameID(clientId, "")
         return
     ep.wsHandler.SendToClient(clientId, JSONMap{

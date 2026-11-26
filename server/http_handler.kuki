@@ -644,9 +644,18 @@ func HandleSay on h: reference HTTPHandler(gameId: string, authHeader: string, b
             data: empty JSONMap,
         }
 
+    # The session the player sits in must be this game's. A token is proof of
+    # a seat in the game it names; resolving by player id alone let a token
+    # for one game post chat into whatever game the player had since joined.
     session := h.coordinator.getPlayerSession(payload.playerId)
     if session is empty
-        return APIResponse{success: false, message: "not in a game", data: empty JSONMap}
+        return APIResponse{success: false, message: "not in this game", data: empty JSONMap}
+    if session.gameId isnt gameId
+        return APIResponse{success: false, message: "not in this game", data: empty JSONMap}
+
+    # Chat is broadcast to every seat in the game.
+    if not h.rateLimiter.CheckChat(payload.playerId)
+        return APIResponse{success: false, message: "rate limit exceeded", data: empty JSONMap}
 
     text := maps.StringOr(body, "text", "")
     if text is empty
@@ -693,6 +702,11 @@ func HandleSay on h: reference HTTPHandler(gameId: string, authHeader: string, b
     }
 
 func HandleSpectate on h: reference HTTPHandler(gameId: string, body: JSONMap, clientIp: string) APIResponse
+    # Unauthenticated by design (seat-cam), so the address is the only thing
+    # to hold it to a limit by -- the same one a join gets.
+    if not h.rateLimiter.CheckConnection(clientIp)
+        return APIResponse{success: false, message: "rate limit exceeded", data: empty JSONMap}
+
     session := h.coordinator.getSession(gameId)
     if session is empty
         return APIResponse{
@@ -707,14 +721,12 @@ func HandleSpectate on h: reference HTTPHandler(gameId: string, body: JSONMap, c
     if hasFollow
         if fv is string as fs
             follow = fs
-    seatPid, seatName, ok := session.bindSpectator(spectatorId, follow)
+    seatPid, seatName, ok, why := session.bindSpectator(spectatorId, follow)
     if not ok
-        valid := session.validSpectatorSeats()
-        return APIResponse{
-            success: false,
-            message: "invalid follow seat (valid: {valid})",
-            data: empty JSONMap,
-        }
+        if why is empty
+            valid := session.validSpectatorSeats()
+            why = "invalid follow seat (valid: {valid})"
+        return APIResponse{success: false, message: why, data: empty JSONMap}
     token := CreatePlayerToken(spectatorId, gameId, h.jwtSecret, 24)
 
     return APIResponse{
