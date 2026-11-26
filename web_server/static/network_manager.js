@@ -220,6 +220,21 @@ class NetworkManager {
   }
 
   connect(host, port, playerName) {
+    // A socket left over from an earlier connection must not act on this
+    // one. Its handlers are bound to this manager, so a late onclose would
+    // run handleDisconnect and wipe the new connection's state, and its
+    // onmessage would feed the old session's frames into the new one.
+    // Detach them and close it. The session it was carrying goes with it:
+    // the new connection is a new client as far as the server knows.
+    if (this.websocket) {
+      this.websocket.onopen = null;
+      this.websocket.onmessage = null;
+      this.websocket.onerror = null;
+      this.websocket.onclose = null;
+      this.websocket.close();
+      this.websocket = null;
+      this.resetSessionState();
+    }
     this.playerName = playerName;
     this.emit("connecting");
 
@@ -262,6 +277,20 @@ class NetworkManager {
   }
 
   handleDisconnect() {
+    this.resetSessionState();
+    this.emit("disconnect");
+  }
+
+  /**
+   * Everything that belongs to one connection. A disconnect clears it, and
+   * so does connect() when it retires an earlier socket (silently: a
+   * reconnect must not look like a disconnect to the UI).
+   *
+   * lastEventSeq is part of it. The sequence is per session, so behind the
+   * previous game's counter a new game's first events were dropped as
+   * already seen.
+   */
+  resetSessionState() {
     this.playerId = null;
     this.currentGameId = null;
     this.currentLobby = null;
@@ -273,7 +302,7 @@ class NetworkManager {
     this.lastStateVersion = null;
     this.stateUpdateLock = false;
     this.stateUpdateQueue = [];
-    this.emit("disconnect");
+    this.lastEventSeq = 0;
   }
 
   disconnect() {
@@ -500,6 +529,13 @@ class NetworkManager {
   handleLobbyUpdated(data) {
     console.log(`Lobby update: ${data.type}`);
     if (data.lobby) {
+      // Who the host was before this update. The frame names the player who
+      // left and the lobby's *new* host, so comparing the two after the
+      // update below can never match: host_left never fired.
+      const previousLobby = this.currentLobby;
+      const previousHostId = previousLobby
+        ? previousLobby.host_player_id || previousLobby.host_id || null
+        : null;
       this.currentLobby = {
         game_id: data.lobby.game_id,
         game_name: data.lobby.game_name,
@@ -511,7 +547,12 @@ class NetworkManager {
       this.isHost = this.playerId === this.currentLobby.host_player_id;
       this.emit("lobby_updated", { lobby: this.currentLobby, isHost: this.isHost });
 
-      if (data.type === "PLAYER_LEFT" && data.player_id === this.currentLobby.host_player_id) {
+      // A host who drops their socket leaves the lobby the same way (the
+      // server reassigns the seat), so both frames count.
+      const leaver = data.player_id || null;
+      const someoneLeft =
+        data.type === "PLAYER_LEFT" || data.type === "PLAYER_DISCONNECTED";
+      if (someoneLeft && leaver && leaver === previousHostId) {
         this.emit("host_left");
       }
     }

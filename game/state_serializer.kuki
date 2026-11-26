@@ -151,6 +151,12 @@ func effectsToDict on m: reference CrystalEffectsManager(mapOfPlayers: map of ty
 func orderedPlayerIds on gs: reference GameState list of types.PlayerID
     return sort.ByKey(maps.Keys(gs.players), (pid: types.PlayerID) => playerIdIndex(pid as string))
 
+# Seat order for callers outside the game package (the local desktop client
+# lists players in it), who cannot reach the helper above.
+# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+func OrderedPlayerIds on gs: reference GameState list of types.PlayerID
+    return gs.orderedPlayerIds()
+
 # Colour index per player id, in seat order. This is the single source of
 # truth for the "color_index" field in the client state dict — the mapping
 # must never depend on map iteration order, or a player's colour would

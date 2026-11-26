@@ -5,6 +5,7 @@ import "race-to-the-crystal/game" as gamepkg
 import "race-to-the-crystal/shared/enums" as enums
 import "race-to-the-crystal/shared/types"
 import "stdlib/log"
+import "stdlib/sort"
 
 import "github.com/hajimehoshi/ebiten/v2"
 
@@ -30,6 +31,10 @@ func DPos(x: int, y: int) DesktopPos
 type DesktopToken
     id: int
     playerId: string
+    # The owner's colour name ("cyan", ...), resolved when the state is
+    # synced. The renderer used to look the colour up by player id
+    # ("player_0"), which is no colour name at all: every token drew white.
+    colorName: string
     health: int
     maxHealth: int
     position: DesktopPos
@@ -212,24 +217,34 @@ func SyncDesktopState()
         turnPhase: "{gs.TurnPhase()}",
         winner: gs.WinnerID() as string,
     }
-    for pid, p in gs.Players()
-        dp := DesktopPlayer{
+    # Seat order, never map order: gs.players is a map, and ranging it
+    # shuffled the lobby list on every sync.
+    colorNames := empty map of string to string
+    for pid in gs.OrderedPlayerIds()
+        pRef := gs.GetPlayer(pid)
+        if pRef is empty
+            continue
+        colorName := pRef.Color() as string
+        colorNames[pid as string] = colorName
+        ds.players = append(ds.players, DesktopPlayer{
             id: pid as string,
-            name: p.Name(),
-            colorName: p.Color() as string,
-            colorIdx: enums.PlayerIndex(p.Color()),
-            isActive: p.IsActive(),
-        }
-        ds.players = append(ds.players, dp)
+            name: pRef.Name(),
+            colorName: colorName,
+            colorIdx: enums.PlayerIndex(pRef.Color()),
+            isActive: pRef.IsActive(),
+        })
     winnerId := ds.winner
     if winnerId isnt empty
         for p in ds.players
             if p.id equals winnerId
                 ds.winner = p.name
+    # Token id order, for the same reason: it is the draw order, and a
+    # random one made stacked tokens swap depth between syncs.
     for tid, t in gs.Tokens()
         dt := DesktopToken{
             id: tid as int,
             playerId: t.PlayerID() as string,
+            colorName: colorNames[t.PlayerID() as string],
             health: t.Health(),
             maxHealth: t.MaxHealth(),
             position: DPos(t.Position().X, t.Position().Y),
@@ -237,6 +252,7 @@ func SyncDesktopState()
             isDeployed: t.IsDeployed(),
         }
         ds.tokens = append(ds.tokens, dt)
+    ds.tokens = sort.ByKey(ds.tokens, (t: DesktopToken) => t.id)
     for g in gs.Generators()
         dg := DesktopGenerator{
             position: DPos(g.Position().X, g.Position().Y),

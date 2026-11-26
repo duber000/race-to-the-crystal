@@ -81,13 +81,24 @@ func HandleBoardClick(gs: reference gamepkg.GameState, cellX: int, cellY: int)
     if app.selectedTokenId >= 0
         deselect()
 
+# The token on a cell, for selection. Tokens stack, so a cell can hold
+# several: the human's own comes first -- it is the one they can act on --
+# then the lowest id. Ranging the token map used to pick a different token
+# of a stack on each click, usually one the human could do nothing with.
 func FindTokenAt(gs: reference gamepkg.GameState, x: int, y: int) int
+    bestId := -1
+    bestOwn := false
     for tid, t in gs.Tokens()
-        if t.IsAlive() and t.IsDeployed()
-            pos := t.Position()
-            if pos.X equals x and pos.Y equals y
-                return tid as int
-    return -1
+        if not (t.IsAlive() and t.IsDeployed())
+            continue
+        pos := t.Position()
+        if not (pos.X equals x and pos.Y equals y)
+            continue
+        own := t.PlayerID() equals app.humanPlayer
+        if bestId < 0 or own and not bestOwn or own equals bestOwn and tid as int < bestId
+            bestId = tid as int
+            bestOwn = own
+    return bestId
 
 func ComputeValidMoves(tokenId: int) list of DesktopPos
     result := empty list of DesktopPos

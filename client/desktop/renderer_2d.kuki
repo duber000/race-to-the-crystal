@@ -116,7 +116,7 @@ func DrawGame(screen: reference ebiten.Image)
             if t.isAlive and t.isDeployed
                 tx := t.position.X * CELL_SIZE + offsetX
                 ty := t.position.Y * CELL_SIZE + offsetY
-                tc := PlayerColorByName(t.playerId)
+                tc := PlayerColorByName(t.colorName)
 
                 if t.id equals app.selectedTokenId
                     vector.StrokeCircle(
