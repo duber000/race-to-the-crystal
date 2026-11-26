@@ -1,5 +1,6 @@
 petiole game
 
+import "race-to-the-crystal/shared/constants" as constants
 import "race-to-the-crystal/shared/types" as types
 import "stdlib/test"
 import "testing"
@@ -17,25 +18,17 @@ func TestCrystalTurnsRequired(t: reference testing.T)
     c := NewCrystal(types.Pos(9, 9))
     test.AssertEqual(t, c.turnsRequired(), 3)
 
-func TestCrystalTokensRequiredNoGenerators(t: reference testing.T)
+# Tokens a player needs on the crystal: the base requirement, two. Disabled
+# generators do not lower it. (getTokensRequired once took the count of
+# disabled generators, and comments claimed a reduction it never applied.)
+func TestCrystalTokensRequired(t: reference testing.T)
     c := NewCrystal(types.Pos(9, 9))
-    test.AssertEqual(t, c.getTokensRequired(0), 2)
-
-func TestCrystalTokensRequiredWithGenerators(t: reference testing.T)
-    c := NewCrystal(types.Pos(9, 9))
-    test.AssertEqual(t, c.getTokensRequired(1), 2)
-    test.AssertEqual(t, c.getTokensRequired(2), 2)
-    test.AssertEqual(t, c.getTokensRequired(3), 2)
-    test.AssertEqual(t, c.getTokensRequired(4), 2)
-
-func TestCrystalTokensRequiredMinimum(t: reference testing.T)
-    c := NewCrystal(types.Pos(9, 9))
-    test.AssertEqual(t, c.getTokensRequired(10), 2)
-    test.AssertEqual(t, c.getTokensRequired(100), 2)
+    test.AssertEqual(t, c.getTokensRequired(), constants.CRYSTAL_BASE_TOKENS_REQUIRED)
+    test.AssertEqual(t, c.getTokensRequired(), 2)
 
 func TestCrystalCaptureNoTokens(t: reference testing.T)
     c := NewCrystal(types.Pos(9, 9))
-    outcome := c.updateCaptureStatus(empty list of TokenAtPos, 0)
+    outcome := c.updateCaptureStatus(empty list of TokenAtPos)
     test.AssertFalse(t, outcome.isWinner)
     test.AssertEqual(t, outcome.winnerId, types.PlayerID(""))
 
@@ -44,13 +37,13 @@ func TestCrystalCaptureInsufficientTokens(t: reference testing.T)
     tokens := list of TokenAtPos{
         {tokenId: types.TokenID(1), playerId: types.PlayerID("p1")},
     }
-    outcome := c.updateCaptureStatus(tokens, 0)
+    outcome := c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
 
 func TestCrystalCaptureStart(t: reference testing.T)
     c := NewCrystal(types.Pos(9, 9))
     tokens := make2Tokens("p1")
-    outcome := c.updateCaptureStatus(tokens, 0)
+    outcome := c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
     test.AssertEqual(t, c.holdingPlayerId, types.PlayerID("p1"))
     test.AssertEqual(t, c.charge[types.PlayerID("p1")], 10)
@@ -58,21 +51,21 @@ func TestCrystalCaptureStart(t: reference testing.T)
 func TestCrystalCaptureWin(t: reference testing.T)
     c := NewCrystal(types.Pos(9, 9))
     tokens := make2Tokens("p1")
-    outcome := c.updateCaptureStatus(tokens, 0)
+    outcome := c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
-    outcome = c.updateCaptureStatus(tokens, 0)
+    outcome = c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
-    outcome = c.updateCaptureStatus(tokens, 0)
+    outcome = c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
-    outcome = c.updateCaptureStatus(tokens, 0)
+    outcome = c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
-    outcome = c.updateCaptureStatus(tokens, 0)
+    outcome = c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
-    outcome = c.updateCaptureStatus(tokens, 0)
+    outcome = c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
-    outcome = c.updateCaptureStatus(tokens, 0)
+    outcome = c.updateCaptureStatus(tokens)
     test.AssertFalse(t, outcome.isWinner)
-    outcome = c.updateCaptureStatus(tokens, 0)
+    outcome = c.updateCaptureStatus(tokens)
     test.AssertTrue(t, outcome.isWinner)
     test.AssertEqual(t, outcome.winnerId, types.PlayerID("p1"))
 

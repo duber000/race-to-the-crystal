@@ -1,5 +1,7 @@
 petiole main
 
+import "race-to-the-crystal/game" as gamepkg
+import "race-to-the-crystal/shared/types"
 import "stdlib/string" as strpkg
 import "stdlib/test"
 import "testing"
@@ -70,3 +72,32 @@ func TestSayNeedsTheGameThePlayerSitsIn(t: reference testing.T)
     # The player's real game still works.
     ok := g.http.HandleSay(g.gameId, "Bearer " + g.guestToken, JSONMap{"text": "hi"})
     test.AssertTrue(t, ok.success)
+
+# The chatter event names the speaker by game seat ("player_1"), like every
+# other event does, not by the network id the token carries.
+func TestSayRecordsTheGamePlayerId(t: reference testing.T)
+    g := newStartedGame(t)
+    session := g.coordinator.getSession(g.gameId)
+    test.AssertNotNil(t, session)
+    if session is empty
+        return
+
+    said := g.http.HandleSay(g.gameId, "Bearer " + g.guestToken, JSONMap{"text": "hi"})
+    test.AssertTrue(t, said.success)
+
+    seat := ""
+    recorded := 0
+    var last: gamepkg.GameEvent
+    session.broadcastMu.Lock()
+    seat = session.networkToGameId[g.guestId]
+    recorded = len(session.events)
+    if recorded > 0
+        last = session.events[recorded - 1]
+    session.broadcastMu.Unlock()
+
+    test.AssertTrue(t, recorded > 0)
+    test.AssertTrue(t, seat isnt empty and seat isnt g.guestId)
+    if last is gamepkg.RadioChatter as chatter
+        test.AssertEqual(t, chatter.PlayerID, types.PlayerID(seat))
+    else
+        test.AssertTrue(t, false, "the last recorded event should be the chatter")

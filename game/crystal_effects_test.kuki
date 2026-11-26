@@ -219,10 +219,10 @@ func TestCrystalCountsTurnsHeldAndContested(t: reference testing.T)
         TokenAtPos{tokenId: 0, playerId: types.PlayerID("player_0")},
         TokenAtPos{tokenId: 1, playerId: types.PlayerID("player_0")},
     }
-    crys.updateCaptureStatus(two, 0)
+    crys.updateCaptureStatus(two)
     test.AssertEqual(t, crys.turnsHeld, 1)
     test.AssertFalse(t, crys.isContested())
-    crys.updateCaptureStatus(two, 0)
+    crys.updateCaptureStatus(two)
     test.AssertEqual(t, crys.turnsHeld, 2)
 
     # One token each: nobody holds it, and it is contested.
@@ -230,7 +230,7 @@ func TestCrystalCountsTurnsHeldAndContested(t: reference testing.T)
         TokenAtPos{tokenId: 0, playerId: types.PlayerID("player_0")},
         TokenAtPos{tokenId: 20, playerId: types.PlayerID("player_1")},
     }
-    crys.updateCaptureStatus(split, 0)
+    crys.updateCaptureStatus(split)
     test.AssertEqual(t, crys.turnsHeld, 0)
     test.AssertTrue(t, crys.isContested())
     test.AssertTrue(t, crys.holdingPlayerId is empty)

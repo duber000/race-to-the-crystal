@@ -44,7 +44,11 @@ func HoldingPlayer on c: reference Crystal types.PlayerID
 func TurnsHeld on c: reference Crystal int
     return c.turnsHeld
 
-func getTokensRequired on c: reference Crystal(disabledGenerators: int) int
+# Tokens a player needs on the crystal to hold it: the base requirement and
+# nothing else. Disabled generators do not lower it -- two is both the base
+# and a sensible floor, and the tests pin that. (It once took the count of
+# disabled generators, and comments claimed a reduction it never applied.)
+func getTokensRequired on c: reference Crystal int
     return c.baseTokensRequired
 
 func chargeTarget on c: reference Crystal int
@@ -57,12 +61,12 @@ func addCharge on c: reference Crystal(playerId: types.PlayerID, amount: int) in
     c.charge[playerId] = c.charge[playerId] + amount
     return c.charge[playerId]
 
-func updateCaptureStatus on c: reference Crystal(tokensAtPos: list of TokenAtPos, disabledGenerators: int) CrystalOutcome
+func updateCaptureStatus on c: reference Crystal(tokensAtPos: list of TokenAtPos) CrystalOutcome
     c.holdingTokenIds = empty list of types.TokenID
 
     counts := countTokensByPlayer(tokensAtPos)
     dominantPlayer, dominantCount, found := findDominantPlayer(counts)
-    requiredTokens := c.getTokensRequired(disabledGenerators)
+    requiredTokens := c.getTokensRequired()
 
     if found and dominantCount >= requiredTokens
         c.holdingPlayerId = dominantPlayer

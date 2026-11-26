@@ -24,7 +24,12 @@ function mergeDelta(target, delta) {
     // If target is not an object, just replace it
     if (!target || typeof target !== 'object') return delta;
 
-    for (const key in delta) {
+    // Own enumerable keys only, and never the prototype-chain names: a
+    // delta is trusted (it comes from our server over an authenticated
+    // socket), but JSON.parse keeps "__proto__" as an ordinary own property,
+    // and assigning through it would write to Object.prototype.
+    for (const key of Object.keys(delta)) {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
         const value = delta[key];
 
         if (value === null) {

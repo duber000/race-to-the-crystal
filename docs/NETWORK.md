@@ -174,7 +174,7 @@ The server responds with `CONNECT_ACK` and a connection-scoped `player_id`.
 | `LIST_GAMES` | request the open lobby list |
 | `CREATE_GAME` | create a lobby (`game_name`, `max_players`) |
 | `JOIN_GAME` | join a lobby (`game_id`) |
-| `LEAVE_GAME` | leave a lobby |
+| `LEAVE_GAME` | leave the game: detached from the live session first, then removed from the lobby (the host seat passes on) |
 | `READY` | toggle ready status |
 | `START_GAME` | host starts the game |
 | `MOVE` / `ATTACK` / `DEPLOY` / `END_TURN` | game actions |

@@ -28,7 +28,7 @@ Race to the Crystal is a turn-based strategy game where players compete to charg
 - **Backend**: Kukicha (compiles to Go) — HTTP/WebSocket + REST API with JWT authentication, built on `stdlib/http`
 - **Desktop Client**: Kukicha + Ebitengine (2D top-down)
 - **Web Client**: vanilla WebGL2 (no libraries, ~4,600 lines — [docs/VANILLA-JS.md](docs/VANILLA-JS.md)); Babylon.js was removed 2026-11-10. The WebSocket carries the full game state and a sequenced event stream
-- **Testing**: 94 Kukicha unit tests covering core game logic and the server's action validation
+- **Testing**: 179 Kukicha unit tests (`make test`) covering the game rules, fog of war and the server's action validation and lifecycle, plus 34 web-client unit tests (`make test-js`)
 
 ## Agent / MCP client
 

@@ -37,9 +37,6 @@ func requiredTokens on g: reference Generator int
 func requiredTurns on g: reference Generator int
     return constants.GENERATOR_CAPTURE_TURNS_REQUIRED
 
-func tokenReductionValue on g: reference Generator int
-    return constants.GENERATOR_TOKEN_REDUCTION
-
 # kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
 func Position on g: reference Generator types.Position
     return g.position

@@ -77,6 +77,23 @@ test('mergeDelta replaces a non-object target with the delta', async () => {
     assert.equal(mergeDelta(5, { a: 1 }).a, 1);
 });
 
+test('mergeDelta never writes through the prototype-chain names', async () => {
+    const { mergeDelta } = await load();
+    // JSON.parse keeps "__proto__" as an ordinary own property. Merging it
+    // the naive way -- target[key] = mergeDelta(target[key] || {}, value) --
+    // reads Object.prototype off the target and merges the payload into it.
+    const delta = JSON.parse(
+        '{"__proto__": {"polluted": true}, "constructor": {"x": 1}, "prototype": {"y": 2}, "ok": 1}',
+    );
+    const result = mergeDelta({}, delta);
+    assert.equal(Object.prototype.polluted, undefined);
+    assert.equal({}.polluted, undefined);
+    assert.equal(Object.hasOwn(result, '__proto__'), false);
+    assert.equal(Object.hasOwn(result, 'constructor'), false);
+    assert.equal(Object.hasOwn(result, 'prototype'), false);
+    assert.equal(result.ok, 1);
+});
+
 test('setFullState records the perspective player and full state', async () => {
     const { StateManager, TurnPhase } = await load();
     const sm = new StateManager();

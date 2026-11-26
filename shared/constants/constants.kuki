@@ -24,8 +24,6 @@ const GENERATOR_CAPTURE_TOKENS_REQUIRED = 2
 
 const GENERATOR_CAPTURE_TURNS_REQUIRED = 2
 
-const GENERATOR_TOKEN_REDUCTION = 2
-
 const GENERATOR_CHARGE_PER_HOLD = 5
 
 # Tokens a player may deploy in one turn, and the Deploy Array's extra.

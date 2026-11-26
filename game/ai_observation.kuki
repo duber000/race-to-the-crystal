@@ -212,17 +212,11 @@ func appendCrystalInfo(lines: list of string, gs: reference GameState) list of s
         lines = append(lines, "CRYSTAL: (not available)")
         lines = append(lines, "")
         return lines
-    disabledCount := countDisabledGenerators(gs.generators)
-    tokensRequired := crystalRef.getTokensRequired(disabledCount)
+    tokensRequired := crystalRef.getTokensRequired()
 
     lines = append(lines, "CRYSTAL:")
     lines = append(lines, "  Location: ({crystalRef.position.X},{crystalRef.position.Y})")
     lines = append(lines, "  Tokens needed to capture: {tokensRequired}")
-    if disabledCount > 0
-        lines = append(
-            lines,
-            "  (Base: {constants.CRYSTAL_BASE_TOKENS_REQUIRED}, reduced by {disabledCount} disabled generator(s))",
-        )
 
     holders := crystalHolders(crystalRef, gs)
     if holders isnt empty

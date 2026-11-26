@@ -668,11 +668,15 @@ func HandleSay on h: reference HTTPHandler(gameId: string, authHeader: string, b
         }
 
     # The display name always comes from the session — a client-supplied
-    # player_name could impersonate another player.
+    # player_name could impersonate another player. The event's player id is
+    # the game seat ("player_1"), like every other event's, not the network
+    # id the token carries.
     playerName := "Unknown"
+    gamePid := ""
     session.broadcastMu.Lock()
     gpVal, hasGp := session.networkToGameId[payload.playerId]
     if hasGp
+        gamePid = gpVal
         pRef := session.gameState.GetPlayer(types.PlayerID(gpVal))
         if pRef isnt empty
             playerName = pRef.Name()
@@ -685,7 +689,7 @@ func HandleSay on h: reference HTTPHandler(gameId: string, authHeader: string, b
         tone = "neutral"
 
     event := gamepkg.RadioChatter{
-        PlayerID: types.PlayerID(payload.playerId),
+        PlayerID: types.PlayerID(gamePid),
         PlayerName: playerName,
         Text: text,
         Tone: tone,

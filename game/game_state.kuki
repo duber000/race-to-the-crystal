@@ -464,8 +464,7 @@ func dominantTokensOnCell on gs: reference GameState(pos: types.Position) (types
         return types.PlayerID(""), 0
     return player, count
 
-# How many tokens the crystal needs before it can be captured: the base
-# requirement, less two for every generator that has fallen.
+# How many tokens the crystal needs before it can be captured.
 #
 # The client draws the crystal's capture progress from this, so it must
 # come from the rules rather than being computed in the browser.
@@ -474,7 +473,7 @@ func CrystalTokensRequired on gs: reference GameState int
     crys := gs.crystalInstance
     if crys is empty
         return 0
-    return crys.getTokensRequired(countDisabledGenerators(gs.generators))
+    return crys.getTokensRequired()
 
 func updateGeneratorsAndCrystal on gs: reference GameState() (list of int, bool)
     tokensByPos := empty map of types.Position to list of TokenAtPos
@@ -485,8 +484,6 @@ func updateGeneratorsAndCrystal on gs: reference GameState() (list of int, bool)
             tokensByPos[t.position] = append(tokensByPos[t.position], taps)
 
     newlyDisabled, _ := updateAllGenerators(gs.generators, tokensByPos)
-
-    disabledCount := countDisabledGenerators(gs.generators)
 
     cRef := gs.crystalInstance
     if cRef isnt empty
@@ -512,7 +509,7 @@ func updateGeneratorsAndCrystal on gs: reference GameState() (list of int, bool)
     if cRef isnt empty
         crystalPos := cRef.position
         taps := tokensByPos[crystalPos]
-        outcome := cRef.updateCaptureStatus(taps, disabledCount)
+        outcome := cRef.updateCaptureStatus(taps)
         if outcome.isWinner
             gs.winnerId = outcome.winnerId
             gs.phase = enums.ENDED
