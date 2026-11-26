@@ -64,8 +64,10 @@ func resolveCombat(attacker: reference Token, defender: reference Token) CombatO
             attackerKilled: attackerKilled,
         }
 
-func wouldKill(attacker: reference Token, defender: reference Token) bool
+# Whether an attack by `attacker` would drop `defender` to zero, given the
+# damage it deals. Pass GameState.attackDamage for `damage`: the bare
+# attackPower() leaves DAMAGE_BOOST out and would miss a boosted kill.
+func wouldKill(attacker: reference Token, defender: reference Token, damage: int) bool
     if not canAttack(attacker, defender)
         return false
-    damage := attacker.attackPower()
     return defender.health <= damage

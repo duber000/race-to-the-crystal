@@ -60,6 +60,81 @@ func TestGeneratorReset(t: reference testing.T)
     test.AssertEqual(t, g.turnsHeld, 0)
     test.AssertEqual(t, g.capturingPlayerId, types.PlayerID(""))
 
+# A disabled generator whose holder has no token left on it is let go: the
+# buff goes with the tokens ("lose the tokens and you lose the buff"), so the
+# generator is enabled again and belongs to no one. It used to keep isDisabled
+# with no holder.
+func TestGeneratorHoldLostClearsDisabled(t: reference testing.T)
+    g := NewGenerator(0, types.Pos(5, 5))
+    tokens := list of TokenAtPos{
+        {tokenId: types.TokenID(1), playerId: types.PlayerID("p1")},
+        {tokenId: types.TokenID(2), playerId: types.PlayerID("p1")},
+    }
+    g.updateCaptureStatus(tokens)
+    test.AssertTrue(t, g.updateCaptureStatus(tokens))
+    test.AssertTrue(t, g.isDisabled)
+
+    test.AssertFalse(t, g.updateCaptureStatus(empty list of TokenAtPos))
+    test.AssertFalse(t, g.isDisabled)
+    test.AssertEqual(t, g.capturingPlayerId, types.PlayerID(""))
+    test.AssertEqual(t, g.turnsHeld, 0)
+
+# The list updateAllGenerators returns is "became disabled on this check"
+# and nothing else: it feeds TurnEndData.GeneratorsDisabled. A recapture
+# that begins, or a hold that is lost, is reported by the objective diff
+# instead -- listing it here too would report it twice, under the wrong name.
+func TestUpdateAllGeneratorsReportsOnlyNewlyDisabled(t: reference testing.T)
+    gens := list of Generator{
+        NewGenerator(0, types.Pos(2, 2)),
+        NewGenerator(1, types.Pos(6, 6)),
+    }
+    p1 := types.PlayerID("p1")
+    p2 := types.PlayerID("p2")
+    twoP1 := list of TokenAtPos{
+        {tokenId: types.TokenID(1), playerId: p1},
+        {tokenId: types.TokenID(2), playerId: p1},
+    }
+    twoP2 := list of TokenAtPos{
+        {tokenId: types.TokenID(3), playerId: p2},
+        {tokenId: types.TokenID(4), playerId: p2},
+    }
+    byPos := map of types.Position to list of TokenAtPos{
+        types.Pos(2, 2): twoP1,
+        types.Pos(6, 6): twoP2,
+    }
+
+    # Both holds begin. Nothing is disabled.
+    newly, holders := updateAllGenerators(gens, byPos)
+    test.AssertEqual(t, len(newly), 0)
+
+    # Both holds complete: both are newly disabled, each credited to its
+    # holder.
+    newly, holders = updateAllGenerators(gens, byPos)
+    test.AssertEqual(t, len(newly), 2)
+    test.AssertEqual(t, holders[0], p1)
+    test.AssertEqual(t, holders[1], p2)
+
+    # Player 1 takes generator 1 over: the hold restarts under the new owner
+    # and the generator is enabled again. A change, not a disabling.
+    byPos[types.Pos(6, 6)] = twoP1
+    newly, holders = updateAllGenerators(gens, byPos)
+    test.AssertEqual(t, len(newly), 0)
+    test.AssertFalse(t, gens[1].isDisabled)
+    test.AssertEqual(t, gens[1].capturingPlayerId, p1)
+    test.AssertEqual(t, gens[1].turnsHeld, 1)
+
+    # Player 1's tokens leave generator 0: that hold, and its buff, go with
+    # them. Generator 1 completes player 1's recapture at the same check.
+    # Only the disabling is listed.
+    delete byPos[types.Pos(2, 2)]
+    newly, holders = updateAllGenerators(gens, byPos)
+    test.AssertEqual(t, len(newly), 1)
+    test.AssertEqual(t, newly[0], 1)
+    test.AssertEqual(t, holders[1], p1)
+    test.AssertFalse(t, gens[0].isDisabled)
+    test.AssertEqual(t, gens[0].capturingPlayerId, types.PlayerID(""))
+    test.AssertTrue(t, gens[1].isDisabled)
+
 func TestCountDisabledGenerators(t: reference testing.T)
     g1 := NewGenerator(0, types.Pos(0, 0))
     g2 := NewGenerator(1, types.Pos(1, 1))

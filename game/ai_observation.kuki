@@ -461,8 +461,10 @@ func addAttackActions(actions: list of ActionResponse, deployed: list of Token, 
             # keeps the list honest if adjacency or sight ever diverge.
             attackable := getAttackableTargets(tRef, tokens)
             for target in attackable
-                damage := t.health / 2
-                willKillTarget := wouldKill(tRef, reference of target)
+                # The damage the attack will really deal, DAMAGE_BOOST
+                # included -- the same figure AttackToken resolves with.
+                damage := gs.attackDamage(tRef)
+                willKillTarget := wouldKill(tRef, reference of target, damage)
                 targetPlayer := gs.GetPlayer(target.playerId)
                 targetColor := "Unknown"
                 if targetPlayer isnt empty

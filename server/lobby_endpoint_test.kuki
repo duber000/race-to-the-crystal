@@ -1,0 +1,67 @@
+petiole main
+
+import "stdlib/cast"
+import "stdlib/maps"
+import "stdlib/test"
+import "testing"
+
+# An HTTP host polls its lobby to learn when every seat is ready and start
+# the game. It has to be able to fetch that lobby by id: the public list
+# leaves out a waiting lobby once it is full, which is exactly the moment
+# the host is waiting for.
+func TestGetLobbyReachesAFullWaitingLobby(t: reference testing.T)
+    lm := NewLobbyManager()
+    gc := NewGameCoordinator(600, 600)
+    wsHandler := NewWebSocketHandler()
+    handler := NewHTTPHandler(reference of gc, reference of lm, reference of wsHandler, "test-secret", "")
+
+    host := handler.HandleCreateGame("", JSONMap{
+        "game_name": "T",
+        "player_name": "Alpha",
+        "max_players": 2,
+    }, "127.0.0.1"
+    )
+    test.AssertTrue(t, host.success)
+    gameId := maps.StringOr(host.data, "game_id", "")
+    hostToken := maps.StringOr(host.data, "token", "")
+    hostId := maps.StringOr(host.data, "player_id", "")
+    guest := handler.HandleJoinGame(gameId, JSONMap{"player_name": "Bravo"}, "127.0.0.2")
+    test.AssertTrue(t, guest.success)
+    guestToken := maps.StringOr(guest.data, "token", "")
+
+    # Full, so the public list no longer shows it.
+    for item in lm.listAvailableLobbies()
+        test.AssertTrue(t, maps.StringOr(item, "game_id", "") isnt gameId)
+
+    # The host gets the roster anyway: both seats, itself at the head.
+    lobby := handler.HandleGetLobby(gameId, "Bearer " + hostToken)
+    test.AssertTrue(t, lobby.success)
+    test.AssertEqual(t, maps.StringOr(lobby.data, "host_player_id", ""), hostId)
+    test.AssertEqual(t, cast.ToIntOr(lobby.data["current_players"], 0), 2)
+    playersVal, hasPlayers := lobby.data["players"]
+    test.AssertTrue(t, hasPlayers)
+    if playersVal is list of any as players
+        test.AssertEqual(t, len(players), 2)
+
+    # So does the other seat.
+    test.AssertTrue(t, handler.HandleGetLobby(gameId, "Bearer " + guestToken).success)
+
+    # A token that is valid for the game but holds no seat is refused, the
+    # same way /state refuses it.
+    stranger := CreatePlayerToken("stranger", gameId, "test-secret", 24)
+    refused := handler.HandleGetLobby(gameId, "Bearer " + stranger)
+    test.AssertFalse(t, refused.success)
+    test.AssertEqual(t, refused.message, "not in this game")
+
+# A lobby that does not exist (never created, or reaped after the match)
+# is reported as not found rather than as an empty roster.
+func TestGetLobbyUnknownGame(t: reference testing.T)
+    lm := NewLobbyManager()
+    gc := NewGameCoordinator(600, 600)
+    wsHandler := NewWebSocketHandler()
+    handler := NewHTTPHandler(reference of gc, reference of lm, reference of wsHandler, "test-secret", "")
+    token := CreatePlayerToken("p", "no-such-game", "test-secret", 24)
+
+    result := handler.HandleGetLobby("no-such-game", "Bearer " + token)
+    test.AssertFalse(t, result.success)
+    test.AssertEqual(t, result.message, "game not found")

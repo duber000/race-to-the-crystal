@@ -32,11 +32,13 @@ func TestGeneratorRecapture(t: reference testing.T)
         {tokenId: types.TokenID(3), playerId: types.PlayerID("p2")},
         {tokenId: types.TokenID(4), playerId: types.PlayerID("p2")},
     }
-    changed := g.updateCaptureStatus(tokensP2)
+    becameDisabled := g.updateCaptureStatus(tokensP2)
     test.AssertEqual(t, g.capturingPlayerId, types.PlayerID("p2"))
     test.AssertFalse(t, g.isDisabled)
     test.AssertEqual(t, g.turnsHeld, 1)
-    test.AssertTrue(t, changed)
+    # A recapture that has just begun is a change, not a disabling: the
+    # objective diff reports it, GeneratorsDisabled does not.
+    test.AssertFalse(t, becameDisabled)
 
 func TestCrystalChargeWin(t: reference testing.T)
     gs := reference of CreateGame(2)

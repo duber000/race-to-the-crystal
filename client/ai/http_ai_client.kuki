@@ -1,6 +1,7 @@
 petiole main
 
 import "race-to-the-crystal/game" as gamepkg
+import "race-to-the-crystal/shared/types" as types
 import "stdlib/cast"
 import "stdlib/fetch"
 import "stdlib/log"
@@ -110,7 +111,12 @@ func JoinGame on s: reference Session(gameId: string, playerName: string) bool
     return true
 
 func FetchState on s: reference Session Payload
-    url := "{s.baseUrl}/api/game/{s.gameId}/state"
+    return s.getData("/state")
+
+# GET an authenticated per-game endpoint and return its `data` object, or
+# an empty Payload when the request fails or the server refuses it.
+func getData on s: reference Session(path: string) Payload
+    url := "{s.baseUrl}/api/game/{s.gameId}{path}"
     wrapper := mapResponse{}
     req := fetch.New(url)
         |> fetch.Method("GET")
@@ -118,7 +124,7 @@ func FetchState on s: reference Session Payload
         |> fetch.Retry(3, 500)
         |> fetch.OnSuccess of mapResponse from reference of wrapper
     resp := fetch.Do(req) onerr
-        log.Error("FetchState: {error}")
+        log.Error("GET {path}: {error}")
         return empty Payload
 
     defer resp.Close()
@@ -127,12 +133,18 @@ func FetchState on s: reference Session Payload
     if status equals 400 or status equals 404
         return empty Payload
     if status isnt 200
-        log.Error("FetchState: status {resp.StatusCode}")
+        log.Error("GET {path}: status {resp.StatusCode}")
         return empty Payload
 
-    if wrapper.data is Payload as state
-        return state
+    if wrapper.data is Payload as data
+        return data
     return empty Payload
+
+# This game's lobby, asked for directly. The public list (/api/games) leaves
+# out a waiting lobby once it is full -- exactly when a host needs the roster
+# to see that every seat is ready and start the game.
+func GetLobby on s: reference Session Payload
+    return s.getData("/lobby")
 
 type mapResponse
     success: bool as "success"
@@ -325,19 +337,6 @@ func ListLobbies on s: reference Session list of Payload
             result = append(result, m)
     return result
 
-func GetLobby on s: reference Session Payload
-    lobbies := s.ListLobbies()
-    for lobby in lobbies
-        gidAny, has := lobby["game_id"]
-        if not has
-            continue
-        gid := ""
-        if gidAny is string as gv
-            gid = gv
-        if gid equals s.gameId
-            return lobby
-    return empty Payload
-
 func IsMyTurn(state: Payload, playerId: string) bool
     if state is empty
         return false
@@ -360,11 +359,16 @@ func IsGameOver(state: Payload) bool
         phaseStr = pv
     return phaseStr equals "ENDED"
 
-func PickAction(actions: list of Payload, strategy: gamepkg.AIStrategyName) gamepkg.ChosenAction
+# Chooses the agent's action. The aggressive and defensive strategies score
+# moves against the board -- the objectives, and which of them this player
+# holds -- so the fetched state is rebuilt into a GameState for them. With
+# no state to score against, both fell back to the first legal move.
+func PickAction(actions: list of Payload, strategy: gamepkg.AIStrategyName, state: Payload, playerId: string) gamepkg.ChosenAction
     actionsTyped := gamepkg.ActionsFromDicts(actions)
     if actionsTyped is empty
         return gamepkg.ChosenEndTurn
-    chosenRef := gamepkg.ChooseAction(strategy, actionsTyped, empty, "")
+    gsRef := gamepkg.StrategyStateFromDict(state)
+    chosenRef := gamepkg.ChooseAction(strategy, actionsTyped, gsRef, types.PlayerID(playerId))
     if chosenRef is empty
         return gamepkg.ChosenEndTurn
     return dereference chosenRef

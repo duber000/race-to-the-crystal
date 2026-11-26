@@ -260,6 +260,33 @@ func HandleGetState on h: reference HTTPHandler(gameId: string, authHeader: stri
 
     return APIResponse{success: true, message: "ok", data: state}
 
+# One game's lobby, for one of its seats. The public list (/api/games) only
+# carries joinable or in-progress lobbies, so a host whose lobby has just
+# filled up -- the moment an HTTP host is waiting for, to start the game --
+# cannot find it there. Seats only: the roster is the members' business.
+func HandleGetLobby on h: reference HTTPHandler(gameId: string, authHeader: string) APIResponse
+    tokenStr := ExtractTokenFromHeader(authHeader)
+    if tokenStr is empty
+        return APIResponse{success: false, message: "missing auth token", data: empty JSONMap}
+
+    payload := VerifyPlayerToken(tokenStr, h.jwtSecret)
+    if payload is empty
+        return APIResponse{success: false, message: "invalid token", data: empty JSONMap}
+    if not ValidateTokenForGame(payload, gameId)
+        return APIResponse{
+            success: false,
+            message: "token not valid for this game",
+            data: empty JSONMap,
+        }
+
+    lobby := h.lobbyMgr.getLobby(gameId)
+    if lobby is empty
+        return APIResponse{success: false, message: "game not found", data: empty JSONMap}
+    if not lobby.hasPlayer(payload.playerId)
+        return APIResponse{success: false, message: "not in this game", data: empty JSONMap}
+
+    return APIResponse{success: true, message: "ok", data: lobby.toDict()}
+
 func HandleGetActions on h: reference HTTPHandler(gameId: string, authHeader: string) APIResponse
     tokenStr := ExtractTokenFromHeader(authHeader)
     if tokenStr is empty

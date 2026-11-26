@@ -1,0 +1,59 @@
+petiole game
+
+import "race-to-the-crystal/shared/types" as types
+import "stdlib/cast"
+import "stdlib/maps"
+import "stdlib/parse"
+
+# A GameState built from a wire state (VisibleStateDict / ToDict), holding
+# what the strategies read: the tokens (id, owner, position, health) and the
+# generators (position, holder, disabled). ChooseAction scores a move against
+# the objectives -- the generators, and which of them the player already
+# holds -- and against the moving token's position and health. Nothing else
+# on GameState is consulted.
+#
+# This is an input for ChooseAction on a client that only has the state as a
+# dict (the HTTP AI). It is not a deserialiser: the board, players, crystal
+# and effects stay at their zero values, and it must never be used to resolve
+# rules. The rules stay on the server.
+func StrategyStateFromDict(d: JSONMap) reference GameState
+    gs := NewGameState()
+
+    tokensVal, hasTokens := d["tokens"]
+    if hasTokens
+        if tokensVal is map of string to StateDict as tokens
+            for tidStr, td in tokens
+                # The map key is the id in decimal; the dict's own "id" is
+                # preferred when present.
+                keyed := parse.IntOr(tidStr, 0)
+                tid := types.TokenID(cast.ToIntOr(td["id"], keyed))
+                tok := Token{
+                    id: tid,
+                    playerId: types.PlayerID(maps.StringOr(td, "player_id", "")),
+                    health: cast.ToIntOr(td["health"], 0),
+                    maxHealth: cast.ToIntOr(td["max_health"], 0),
+                    position: wirePosition(td),
+                    isAlive: cast.ToBoolOr(td["is_alive"], true),
+                    isDeployed: cast.ToBoolOr(td["is_deployed"], false),
+                }
+                gs.tokens[tok.id] = reference of tok
+
+    gensVal, hasGens := d["generators"]
+    if hasGens
+        if gensVal is list of StateDict as gens
+            for i, gd in gens
+                gen := NewGenerator(cast.ToIntOr(gd["id"], i), wirePosition(gd))
+                gen.capturingPlayerId = types.PlayerID(maps.StringOr(gd, "capturing_player_id", ""))
+                gen.isDisabled = cast.ToBoolOr(gd["is_disabled"], false)
+                gs.generators = append(gs.generators, gen)
+
+    return reference of gs
+
+# A wire "position" ([x, y]) as a Position. A masked token under fog carries
+# null; the strategies only read the positions of the player's own tokens, so
+# an off-board cell is a harmless answer.
+func wirePosition(d: StateDict) types.Position
+    xs := numList(d["position"])
+    if len(xs) < 2
+        return types.Pos(-1, -1)
+    return types.Pos(xs[0], xs[1])

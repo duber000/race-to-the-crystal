@@ -70,6 +70,11 @@ func ChargePerTurn on g: reference Generator int
         return constants.GENERATOR_CHARGE_PER_HOLD + 5
     return constants.GENERATOR_CHARGE_PER_HOLD
 
+# Advances the capture state by one end-of-turn check and returns true only
+# when the generator became disabled on this check -- the one transition
+# TurnEndData.GeneratorsDisabled reports. A recapture that has just begun, or
+# a hold that was lost, changes the state but returns false; those are
+# derived by diffing ObjectiveStateOf snapshots (ObjectiveEventsBetween).
 func updateCaptureStatus on g: reference Generator(tokensAtPos: list of TokenAtPos) bool
     g.captureTokenIds = empty list of types.TokenID
 
@@ -87,13 +92,12 @@ func updateCaptureStatus on g: reference Generator(tokensAtPos: list of TokenAtP
                 g.isDisabled = true
                 return true
         else
-            wasCaptured := g.isDisabled
+            # A new holder: whatever hold the previous owner had is gone and
+            # the count starts over. That is a change, not a disabling.
             g.capturingPlayerId = dominantPlayer
             g.turnsHeld = 1
             g.isDisabled = false
             g.captureTokenIds = counts[dominantPlayer]
-            if wasCaptured
-                return true
     else
         if g.capturingPlayerId isnt empty
             if counts[g.capturingPlayerId] isnt empty
@@ -105,11 +109,15 @@ func updateCaptureStatus on g: reference Generator(tokensAtPos: list of TokenAtP
                         g.isDisabled = false
                         g.capturingPlayerId = ""
                     return false
-        wasCaptured := g.isDisabled
+        # The holder has no token left on the generator. The hold is lost,
+        # and with it the buff ("lose the tokens and you lose the buff"), so
+        # isDisabled goes too. Left set, a disabled generator with no holder
+        # is a contradiction the charge loop skips (nobody to credit) and so
+        # does the AI's objective list (still "disabled") -- it would never
+        # be anyone's target again.
+        g.isDisabled = false
         g.capturingPlayerId = ""
         g.turnsHeld = 0
-        if wasCaptured
-            return true
 
     return false
 
@@ -148,9 +156,9 @@ func updateAllGenerators(generators: list of Generator, tokensByPos: map of type
     for i from 0 to len(generators)
         taps := tokensByPos[generators[i].position]
         genRef := reference of generators[i]
-        wasDisabled := genRef.updateCaptureStatus(taps)
+        becameDisabled := genRef.updateCaptureStatus(taps)
 
-        if wasDisabled
+        if becameDisabled
             newlyDisabled = append(newlyDisabled, generators[i].id)
             capturingPlayers[generators[i].id] = generators[i].capturingPlayerId
 

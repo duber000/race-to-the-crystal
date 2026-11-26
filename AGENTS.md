@@ -506,6 +506,7 @@ Requires Go 1.27+. See `go.mod` for the current version.
 | `/api/game/{id}/ready` | POST | toggle ready |
 | `/api/game/{id}/start` | POST | start game |
 | `/api/game/{id}/state` | GET | per-player (or spectator) state |
+| `/api/game/{id}/lobby` | GET | the lobby roster, for a seat only — the public list omits a full waiting lobby |
 | `/api/game/{id}/actions` | GET | legal actions for the seat, limited to what it can see |
 | `/api/game/{id}/action` | POST | submit one action |
 | `/api/game/{id}/say` | POST | radio chatter (broadcast as `RadioChatter`) |

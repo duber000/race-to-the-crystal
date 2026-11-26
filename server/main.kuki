@@ -131,6 +131,7 @@ func registerRoutes on gs: reference GameServer(mux: reference http.ServeMux)
     mux.Handle("/api/game/\{game_id\}/join", httphelper.Handler(gs.handleJoinGameRoute))
     mux.Handle("/api/game/\{game_id\}/action", httphelper.Handler(gs.handleActionRoute))
     mux.Handle("/api/game/\{game_id\}/state", httphelper.Handler(gs.handleGetStateRoute))
+    mux.Handle("/api/game/\{game_id\}/lobby", httphelper.Handler(gs.handleGetLobbyRoute))
     mux.Handle("/api/game/\{game_id\}/actions", httphelper.Handler(gs.handleGetActionsRoute))
     mux.Handle("/api/game/\{game_id\}/leave", httphelper.Handler(gs.handleLeaveGameRoute))
     mux.Handle("/api/game/\{game_id\}/ready", httphelper.Handler(gs.handleReadyRoute))
@@ -236,6 +237,18 @@ func handleGetStateRoute on gs: reference GameServer(response: httphelper.Respon
     authHeader := request.GetHeader("Authorization")
 
     result := gs.httpHandler.HandleGetState(gameId, authHeader)
+    gs.writeAPIResponse(response, result)
+
+func handleGetLobbyRoute on gs: reference GameServer(response: httphelper.Response, request: httphelper.Request)
+    response.SetSecureHeaders()
+    if not request.IsGet()
+        response.MethodNotAllowed("GET")
+        return
+
+    gameId := request.PathValue("game_id")
+    authHeader := request.GetHeader("Authorization")
+
+    result := gs.httpHandler.HandleGetLobby(gameId, authHeader)
     gs.writeAPIResponse(response, result)
 
 func handleGetActionsRoute on gs: reference GameServer(response: httphelper.Response, request: httphelper.Request)

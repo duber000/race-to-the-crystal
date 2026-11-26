@@ -120,6 +120,7 @@ in-process against the `game` package and has no network path.
 | `/api/game/{id}/ready` | POST | toggle ready |
 | `/api/game/{id}/start` | POST | start the game |
 | `/api/game/{id}/state` | GET | per-player (or spectator) state |
+| `/api/game/{id}/lobby` | GET | the lobby roster, for a seat only — the public list omits a full waiting lobby |
 | `/api/game/{id}/actions` | GET | legal actions for the seat, limited to what it can see |
 | `/api/game/{id}/action` | POST | submit one action |
 | `/api/game/{id}/say` | POST | radio chatter (broadcast as a `RadioChatter` event) |

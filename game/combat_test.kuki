@@ -1,5 +1,7 @@
 petiole game
 
+import "race-to-the-crystal/shared/constants" as constants
+import "race-to-the-crystal/shared/enums" as enums
 import "race-to-the-crystal/shared/types" as types
 import "stdlib/test"
 import "testing"
@@ -54,5 +56,69 @@ func TestWouldKill(t: reference testing.T)
     atk := NewToken(types.TokenID(1), types.PlayerID("p1"), 10, 10, types.Pos(5, 5)) onerr panic error
     dfd4 := NewToken(types.TokenID(2), types.PlayerID("p2"), 4, 4, types.Pos(6, 5)) onerr panic error
     dfd8 := NewToken(types.TokenID(3), types.PlayerID("p3"), 8, 8, types.Pos(7, 5)) onerr panic error
-    test.AssertTrue(t, wouldKill(reference of atk, reference of dfd4))
-    test.AssertFalse(t, wouldKill(reference of atk, reference of dfd8))
+    base := atk.attackPower()
+    test.AssertTrue(t, wouldKill(reference of atk, reference of dfd4, base))
+    test.AssertFalse(t, wouldKill(reference of atk, reference of dfd8, base))
+
+# DAMAGE_BOOST multiplies attack power by 1.5. A preview that used the bare
+# attack power would miss this kill; the damage is passed in, so the caller
+# decides and the preview cannot disagree with the resolution.
+func TestWouldKillWithDamageBoost(t: reference testing.T)
+    atk := NewToken(types.TokenID(1), types.PlayerID("p1"), 10, 10, types.Pos(5, 5)) onerr panic error
+    dfd := NewToken(types.TokenID(2), types.PlayerID("p2"), 6, 6, types.Pos(5, 6)) onerr panic error
+    base := atk.attackPower()
+    test.AssertEqual(t, base, 5)
+    boosted := (base as float64 * constants.CRYSTAL_DAMAGE_BOOST_MULTIPLIER) as int
+    test.AssertEqual(t, boosted, 7)
+    test.AssertFalse(t, wouldKill(reference of atk, reference of dfd, base))
+    test.AssertTrue(t, wouldKill(reference of atk, reference of dfd, boosted))
+
+# The action list's preview agrees with the real resolution, DAMAGE_BOOST
+# included: a boosted attacker is shown the boosted damage and the kill, and
+# AttackToken then deals exactly that. The list used the bare attack power,
+# so it showed less damage than the attack dealt and missed the (KILL) tag.
+func TestAttackPreviewMatchesResolutionWithDamageBoost(t: reference testing.T)
+    gs := CreateGame(2)
+    gs.StartGame()
+    gsRef := reference of gs
+    p0 := types.PlayerID("player_0")
+    p1 := types.PlayerID("player_1")
+
+    mine := gs.GetPlayerTokens(p0)
+    theirs := gs.GetPlayerTokens(p1)
+    test.AssertTrue(t, mine isnt empty)
+    test.AssertTrue(t, theirs isnt empty)
+    atkId := mine[0].id
+    dfdId := theirs[0].id
+    placeToken(gsRef, p0, atkId, 5, 5)
+    placeToken(gsRef, p1, dfdId, 5, 6)
+    atkRef := gs.GetToken(atkId)
+    dfdRef := gs.GetToken(dfdId)
+    if (atkRef is empty) or (dfdRef is empty)
+        return
+    # 10 health attacks for 5; the boost makes it 7, which drops a 6.
+    atkRef.health = 10
+    atkRef.maxHealth = 10
+    dfdRef.health = 6
+    dfdRef.maxHealth = 6
+    gs.turnPhase = enums.ACTION
+
+    test.AssertEqual(t, gs.attackDamage(atkRef), 5)
+    gs.crystalEffects.applyEffect(p0, enums.DAMAGE_BOOST, gs.turnNumber, 2)
+    test.AssertEqual(t, gs.attackDamage(atkRef), 7)
+
+    resp := listAvailableActions(gsRef, p0)
+    listed := false
+    for a in resp.Actions
+        if a is AttackAction as attack
+            if attack.AttackerID equals atkId and attack.DefenderID equals dfdId
+                listed = true
+                test.AssertEqual(t, attack.Damage, 7)
+                test.AssertTrue(t, attack.WillKill)
+    test.AssertTrue(t, listed)
+
+    outcomeRef := gs.AttackToken(atkId, dfdId)
+    test.AssertNotNil(t, outcomeRef)
+    if outcomeRef isnt empty
+        test.AssertEqual(t, outcomeRef.damageDealt, 7)
+        test.AssertTrue(t, outcomeRef.defenderKilled)

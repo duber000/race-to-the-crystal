@@ -108,7 +108,7 @@ func takeTurn(sess: reference Session, strategy: gamepkg.AIStrategyName)
                 actions = append(actions, m)
         log.Info("Available actions: {len(actions)}")
         if actions isnt empty
-            chosen := PickAction(actions, strategy)
+            chosen := PickAction(actions, strategy, state, myGameId)
             log.Info("Sending {gamepkg.ChosenActionName(chosen)}")
             result := sess.SendAction(chosen)
             if result isnt empty

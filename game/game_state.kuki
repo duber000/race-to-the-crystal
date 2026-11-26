@@ -216,6 +216,16 @@ func removeToken on gs: reference GameState(tokenId: types.TokenID)
 
     tRef.isAlive = false
 
+# The damage a token's attack deals in this game: its attack power with the
+# DAMAGE_BOOST crystal effect applied. The one place the boost is worked out,
+# so the action list's preview (Damage, WillKill) and the real resolution
+# cannot disagree.
+func attackDamage on gs: reference GameState(attacker: reference Token) int
+    damage := attacker.attackPower()
+    if gs.crystalEffects.getPlayerEffects(attacker.playerId).hasEffect(enums.DAMAGE_BOOST)
+        damage = (damage as float64 * constants.CRYSTAL_DAMAGE_BOOST_MULTIPLIER) as int
+    return damage
+
 # kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
 func AttackToken on gs: reference GameState(attackerId: types.TokenID, defenderId: types.TokenID) optional reference CombatOutcome
     aRef := gs.GetToken(attackerId)
@@ -228,10 +238,7 @@ func AttackToken on gs: reference GameState(attackerId: types.TokenID, defenderI
     if not canAttack(aRef, dRef)
         return empty
 
-    damage := aRef.attackPower()
-    pe := gs.crystalEffects.getPlayerEffects(aRef.playerId)
-    if pe.hasEffect(enums.DAMAGE_BOOST)
-        damage = (damage as float64 * constants.CRYSTAL_DAMAGE_BOOST_MULTIPLIER) as int
+    damage := gs.attackDamage(aRef)
 
     wasKilled := dRef.takeDamage(damage)
     if wasKilled
