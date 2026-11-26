@@ -28,6 +28,10 @@
   - If resulting health is below 4, the token dies
 * **Movement is dynamic**: tokens with **health 10-8** move 2 spaces, **6** move 3, **4** move 4
   - This means damaged tokens become more mobile!
+* **Turn structure**: a turn has two phases
+  * **MOVEMENT**: move one token, or deploy one token from the reserve. Either ends the phase. The DEPLOY_ARRAY holder may deploy a second token first (still in MOVEMENT); a third is refused
+  * **ACTION**: attack with your tokens, then end the turn
+  * ending the turn is allowed in either phase — including MOVEMENT, when there is nothing to move or deploy
 * each token attacks for 1/2 of their value (10hp → 5 damage, 8hp → 4 damage, etc)
 * attacker takes counter damage equal to defender's attackPower/2; defenders on a generator/crystal get +1 bonus; if attacker has 2+ allies adjacent to the defender, counter is negated (flanking)
 * crystal pulses: at each objective update, 1 damage to all tokens adjacent to the crystal

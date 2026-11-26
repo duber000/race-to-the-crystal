@@ -18,8 +18,9 @@
 >   tokens, and the real rules refuse any action against them.
 > - `DAMAGE_BOOST` and `SPEED_BOOST` are applied in combat and in
 >   `GetTokenMovementRange`.
-> - Durations tick down on every turn change; phantoms vanish with their
->   effect and are re-scattered when it is applied again.
+> - Durations tick down on every turn change, and only then — capturing a
+>   generator does not shorten them, whatever the body below says. Phantoms
+>   vanish with their effect and are re-scattered when it is applied again.
 > - The web client renders whatever the server sends and keeps no rules of
 >   its own; the old `crystal.active_effect` client branches were removed.
 
@@ -239,14 +240,11 @@ assert effects.has_effect(CrystalEffect.FOG_OF_WAR)
 
 ## Testing
 
-Comprehensive unit tests are available in `tests/test_crystal_effects.py`:
+The tests are `game/crystal_effects_test.kuki`:
 
 ```bash
-# Run crystal effects tests
-uv run pytest tests/test_crystal_effects.py -v
-
-# Or using make
-make test-specific FILE=tests/test_crystal_effects.py
+make test                          # everything, transpiled first
+make test-specific PKG=./game/...  # the game package only
 ```
 
 The test suite covers:

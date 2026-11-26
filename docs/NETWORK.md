@@ -67,7 +67,9 @@ make ai-client  # builds ./race-ai-client
 ```
 
 Strategies: `random` (default), `aggressive`, `defensive`. Pass `--server`
-to point at a remote server.
+to point at a remote server. An AI host polls its own lobby
+(`GET /api/game/{id}/lobby`, which reaches a full waiting lobby that the
+public list omits) and starts the match once every seat is ready.
 
 An AI player and web players can share a match. HTTP seats are labelled
 `HTTP_AI` automatically and get the longer agent turn timeout
@@ -132,7 +134,10 @@ create/join/spectate response.
 ### Spectating (seat-cam)
 
 Spectating is open to anyone, but the spectator never sees through fog of
-war. A spectator follows exactly one seat — chosen with the optional
+war. Open is not unlimited: the request is unauthenticated, so it is held
+to the same per-address limit as joining, and a game takes at most 64
+spectator sessions (a WebSocket spectator frees its slot on disconnect, an
+HTTP one on leave). A spectator follows exactly one seat — chosen with the optional
 `follow` field (`player_0`, `player_1`, ...) in the spectate request, or a
 random seat if omitted. Every state frame, resync and event the spectator
 receives is fog-filtered from that seat's point of view, so a spectator
@@ -209,6 +214,9 @@ The server responds with `CONNECT_ACK` and a connection-scoped `player_id`.
 - If the client detects a gap in the event stream it sends `RESYNC_STATE`;
   the reply includes the server's current `event_seq`, which repairs the
   counter.
+- The web client resets its own counter when the connection drops, or when
+  a reconnect retires an earlier socket: a new session's sequence starts
+  from 1, and the previous game's counter must not make it look seen.
 - The web client interpolates token positions locally so movement animates
   smoothly between state frames.
 
@@ -244,6 +252,26 @@ or one that was never seated. There is no "no perspective" fallback.
 | `WEB_PORT` | `8000` | Port the web client is served on |
 | `GAME_SERVER_URL` | `http://localhost:8080` | Where the web server proxies to |
 | `DEBUG` | `false` | Verbose logging |
+
+### Limits and timeouts
+
+Fixed policy in `server/rate_limiter.kuki` and `server/ws_endpoint.kuki`,
+not environment-configurable:
+
+| Limit | Value |
+|---|---|
+| Join and spectate requests per address | 8 per 60 s (one shared bucket) |
+| WebSocket clients | 512 in total, 8 per address |
+| Actions per player | burst 10, then 5 per second |
+| Radio chat per player | burst 5, then 1 per second |
+| Games created per address | 10 per hour |
+| Spectators per game | 64 |
+| HTTP request | headers 10 s, read 15 s, write 60 s, idle keep-alive 120 s |
+| WebSocket liveness | the server pings every 25 s and drops a connection that shows no sign of life (any frame, or a pong) for 60 s |
+
+A WebSocket is hijacked out of the HTTP server at the upgrade, so the HTTP
+timeouts do not apply to it — it has its own. A server that cannot bind its
+port exits immediately rather than running as a process that looks up.
 
 ## Troubleshooting
 

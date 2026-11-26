@@ -10,7 +10,7 @@ A networked multiplayer strategy game for 2-4 players with Tron/Battlezone-style
 
 Race to the Crystal is a turn-based strategy game where players compete to charge a central crystal to 80 by deploying tokens across an 18x18 grid. Features:
 
-- **Web Client**: Browser-based 3D view (dependency-free vanilla WebGL2, the only renderer — see [docs/VANILLA-JS.md](docs/VANILLA-JS.md)) — the networked client
+- **Web Client**: Browser-based 3D view (dependency-free vanilla WebGL2, the only renderer) — the networked client
 - **Desktop Client**: 2D top-down view (Kukicha + Ebitengine) — local play only
 - **Network Multiplayer**: Web clients and AI clients play together on the same server
 - **Fog of War**: You see the terrain, but only the enemy tokens your own tokens are near
@@ -27,7 +27,7 @@ Race to the Crystal is a turn-based strategy game where players compete to charg
 
 - **Backend**: Kukicha (compiles to Go) — HTTP/WebSocket + REST API with JWT authentication, built on `stdlib/http`
 - **Desktop Client**: Kukicha + Ebitengine (2D top-down)
-- **Web Client**: vanilla WebGL2 (no libraries, ~4,600 lines — [docs/VANILLA-JS.md](docs/VANILLA-JS.md)); Babylon.js was removed 2026-11-10. The WebSocket carries the full game state and a sequenced event stream
+- **Web Client**: vanilla WebGL2 (no libraries, ~4,600 lines; rendering and UI conventions live in [AGENTS.md](AGENTS.md)); Babylon.js was removed 2026-11-10. The WebSocket carries the full game state and a sequenced event stream
 - **Testing**: 179 Kukicha unit tests (`make test`) covering the game rules, fog of war and the server's action validation and lifecycle, plus 34 web-client unit tests (`make test-js`)
 
 ## Agent / MCP client
@@ -62,7 +62,7 @@ make web-server-run
 
 Then open **http://localhost:8000** in your browser, enter a name and connect.
 The web client renders with its dependency-free WebGL2 renderer (the only
-renderer since 2026-11-10 — see [docs/VANILLA-JS.md](docs/VANILLA-JS.md)).
+renderer since 2026-11-10).
 
 To play locally on the desktop instead:
 
@@ -128,15 +128,16 @@ provides the same actions as buttons.
 ## Game Rules
 
 1. **Win Condition**: First to 80 crystal charge (hold crystal for +10/turn; hold a generator for +5/turn, Reactor +10)
-2. **Movement**: Tokens move 2 spaces (10-8 HP), 3 spaces (6 HP), or 4 spaces (4 HP) — damaged tokens are faster
-3. **Combat**: Attack adjacent enemies (damage = attacker HP ÷ 2). The defender counters for half its attack power; defenders on a generator/crystal get +1. Attacking with 2+ allies adjacent negates the counter (flanking)
-4. **Generators**: Recapturable control points. Hold with 2 tokens for 2 consecutive end-of-turn checks to capture; lose the tokens and you lose the buff. Progress decays by 1 on disruption, not wipes to 0. Each gives a unique buff: MOVE_ENGINE (+1 move), REACTOR (+10 charge/turn), FORGE (+2 heal/turn to adjacent), DEPLOY_ARRAY (extra deploy per turn)
-5. **Crystal Pulse**: 1 damage per end-turn to all tokens adjacent to the crystal
-6. **Mystery Squares**: Random heal or teleport events
-7. **Turn Timer**: You have 60 seconds to complete your turn. The HUD counts
+2. **Turn Structure**: Each turn has two phases. In MOVEMENT you move one token or deploy one from reserve (either ends the phase; the DEPLOY_ARRAY holder may deploy a second token first). In ACTION you attack, then end the turn. Ending the turn is allowed in either phase, including MOVEMENT when there is nothing to move or deploy
+3. **Movement**: Tokens move 2 spaces (10-8 HP), 3 spaces (6 HP), or 4 spaces (4 HP) — damaged tokens are faster
+4. **Combat**: Attack adjacent enemies (damage = attacker HP ÷ 2). The defender counters for half its attack power; defenders on a generator/crystal get +1. Attacking with 2+ allies adjacent negates the counter (flanking)
+5. **Generators**: Recapturable control points. Hold with 2 tokens for 2 consecutive end-of-turn checks to capture; lose the tokens and you lose the buff. Progress decays by 1 on disruption, not wipes to 0. Each gives a unique buff: MOVE_ENGINE (+1 move), REACTOR (+10 charge/turn), FORGE (+2 heal/turn to adjacent), DEPLOY_ARRAY (extra deploy per turn)
+6. **Crystal Pulse**: 1 damage per end-turn to all tokens adjacent to the crystal
+7. **Mystery Squares**: Random heal or teleport events
+8. **Turn Timer**: You have 60 seconds to complete your turn. The HUD counts
    down, and if the timer runs out your turn is passed on automatically. AI
    players get 120 seconds, since a model may need a while to think.
-7. **Fog of War**: You see the whole board, but only the enemy tokens your own
+9. **Fog of War**: You see the whole board, but only the enemy tokens your own
    tokens are near — roughly 3 cells away. Spreading your tokens out gives
    you a wider view. Enemy tokens out of sight are hidden, and so is who is
    holding the crystal or a generator until you can see it.
@@ -153,6 +154,7 @@ The game server and web server are configured through environment variables:
 | `JWT_SECRET_KEY` | random per boot | game server | Token signing key |
 | `TURN_TIMEOUT_SECONDS` | `60` | game server | Seconds a human has to move |
 | `AGENT_TURN_TIMEOUT_SECONDS` | `120` | game server | Seconds an AI player has to move |
+| `FINISHED_GAME_TTL_SECONDS` | `1800` | game server | Seconds a finished game (session, lobby, battle log) is kept before it is reaped |
 | `WS_ALLOWED_ORIGINS` | *(any)* | game server | Comma-separated origins allowed to open a WebSocket |
 | `WEB_PORT` | `8000` | web server | Port the web client is served on |
 | `GAME_SERVER_URL` | `http://localhost:8080` | web server | Where the game server lives |
@@ -214,6 +216,7 @@ make learn-test                # run the learn package tests
 ```bash
 make test              # Transpile the test sources, then run `go test ./...`
 make test-verbose      # Same, with verbose output
+make test-js           # Frontend unit tests (node:test; no browser needed)
 make lint              # Check Kukicha formatting (kukicha fmt --check)
 make smoke             # Headless boot/render gate for the vanilla WebGL2 path
 ```
@@ -247,10 +250,10 @@ podman build -f Dockerfile.caddy -t localhost/race-caddy:latest ../..
 
 **Game & Development:**
 - **[docs/GAME.md](docs/GAME.md)** - Complete game rules and mechanics
-- **[docs/3D.md](docs/3D.md)** - Desktop 3D mode camera system and controls
+- **[docs/3D.md](docs/3D.md)** - Historical design notes for the Python-era 3D mode (the web client's first-person mode is the 3D view today)
 - **[docs/NETWORK.md](docs/NETWORK.md)** - Network architecture and protocol
-- **[docs/VANILLA-JS.md](docs/VANILLA-JS.md)** - Vanilla WebGL2 renderer: dropping Babylon.js (phases, gotchas, decision gate)
-- **[AGENTS.md](AGENTS.md)** - Repository guide for agents and contributors
+- **[docs/CRYSTAL_EFFECTS.md](docs/CRYSTAL_EFFECTS.md)** - Crystal effects: design reference, with a note on what the current implementation does
+- **[AGENTS.md](AGENTS.md)** - Repository guide for agents and contributors; includes the web client UI conventions
 
 **Deployment:**
 - **[deployment/docs/DEPLOYMENT.md](deployment/docs/DEPLOYMENT.md)** - Container deployment guide

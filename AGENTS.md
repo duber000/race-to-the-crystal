@@ -12,9 +12,6 @@ sources:
   - id: repo-tree
     resource: /
     title: Repository source tree
-  - id: roadmap-plan
-    resource: docs/WEB-ROADMAP-IMPLEMENTATION.md
-    title: Web roadmap implementation plan
 ---
 
 # Race to the Crystal
@@ -93,7 +90,7 @@ The project is split into strictly separated layers:
 - **`server/`** – Server built on Go net/http + gorilla/websocket. `GameCoordinator` manages `GameSession` instances, each wrapping a `GameState`. JWT auth for the HTTP API is in `server/auth.kuki`. `WebSocketHandler` owns the client registry and the shared per-session broadcasters.
 - **`mcp/`** – Thin stdio MCP proxy exposing the agent seat (no game logic; proxies to the game server's REST API)
 - **`client/`** – Desktop client using Ebitengine. `renderer_2d.kuki` and `input_handler.kuki` implement the game views. **The desktop client is local-only** — it imports the `game` package directly and has no networking; its "Network Game" menu entry is a stub. `ai/ai_client.kuki` is the AI player (HTTP); `ai/http_ai_client.kuki` is a helper in the same package.
-- **`web_server/`** – Serves the web frontend and reverse-proxies `/api` and `/ws` to the game server. The frontend is the dependency-free vanilla WebGL2 path (`web_server/static/webgl2/`, ~4.6k lines, no libraries) — **the only renderer since 2026-11-10** (Babylon.js 8 was deleted the same day). Static assets are content-hashed at startup (`/static/v/<tree-hash>/…`, `Cache-Control: immutable`; the HTML shell is `no-store` — see `web_server/main.kuki` and Key Conventions below). The full record — phases, gotchas, tuned defaults, and remaining verification items — lives in `docs/VANILLA-JS.md`; treat it as the source of truth for web-client rendering work. The `make smoke` gate checks the default path headless (see Testing below). Web clients receive state and events over WebSocket. Lobby/HUD chrome conventions live under Key Conventions ("Web client UI") below.
+- **`web_server/`** – Serves the web frontend and reverse-proxies `/api` and `/ws` to the game server. The frontend is the dependency-free vanilla WebGL2 path (`web_server/static/webgl2/`, ~4.6k lines, no libraries) — **the only renderer since 2026-11-10** (Babylon.js 8 was deleted the same day). Static assets are content-hashed at startup (`/static/v/<tree-hash>/…`, `Cache-Control: immutable`; the HTML shell is `no-store` — see `web_server/main.kuki` and Key Conventions below). The `make smoke` gate checks the default path headless (see Testing below). Web clients receive state and events over WebSocket. Lobby/HUD chrome conventions live under Key Conventions ("Web client UI") below.
 - **Test files** – `*_test.kuki` files co-located with the modules they test (e.g., `game/game_state_test.kuki`, `game/game_events_test.kuki`, `server/action_validation_test.kuki`).
 
 ### The game event stream
@@ -442,8 +439,6 @@ was modernized 2026-11-10. Rules of the road for future web-UI work:
   `WEB_PORT=8001 GAME_SERVER_URL=http://localhost:8081 ./web_server/web_server`,
   then browse :8001. Pointing the tab at another port fails with
   "Connection failed" and no network-level error worth reading.
-- See `docs/VANILLA-JS.md` §3 for the full list of traps from the web
-  client's vanilla-WebGL2 bring-up.
 
 #### Check caveats
 
@@ -527,6 +522,27 @@ The game server and web server read their configuration from the environment:
 | `WEB_PORT` | `8000` | Web client port |
 | `GAME_SERVER_URL` | `http://localhost:8080` | Where the web server proxies to |
 | `DEBUG` | `false` | Verbose logging |
+
+#### Server limits and timeouts
+Fixed policy in `server/rate_limiter.kuki`, `server/ws_endpoint.kuki` and
+the two `main.kuki`s — not environment-configurable:
+
+| Limit | Value |
+|---|---|
+| Join and spectate requests per address | 8 per 60 s (`CheckConnection`, one shared bucket) |
+| WebSocket clients | 512 in total (`MAX_WS_CLIENTS`), 8 per address |
+| Actions per player | burst 10, then 5 per second |
+| Radio chat per player | burst 5, then 1 per second |
+| Games created per address | 10 per hour |
+| Spectators per game | 64 (`bindSpectator`); a WebSocket spectator frees its slot on disconnect, an HTTP one on leave |
+| HTTP request | `ReadHeaderTimeout` 10 s, `ReadTimeout` 15 s, `WriteTimeout` 60 s, `IdleTimeout` 120 s |
+| WebSocket liveness | read deadline 60 s (`WS_PONG_WAIT`), refreshed by any frame or pong; the server pings every 25 s (`WS_PING_PERIOD`); each write gets a 10 s deadline (`WS_WRITE_WAIT`) |
+
+A WebSocket is hijacked out of `http.Server` at the upgrade, so the HTTP
+timeouts do not apply to it — it carries its own. Without the read deadline,
+dead sockets could fill the 512-client cap and lock every live player out.
+A failed `ListenAndServe` (port taken) is fatal: the process exits instead
+of idling as a server that looks up.
 
 #### Tracked vendored stdlib
 Unlike most consumer repos where `.kukicha/` is gitignored, `race-to-the-crystal` tracks `.kukicha/stdlib/` directly in git. After running `kukicha init`, stage `.kukicha/stdlib/` with `git add .kukicha/stdlib/`.

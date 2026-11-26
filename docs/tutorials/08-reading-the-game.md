@@ -19,8 +19,9 @@ cases — a tagged union:
 | `EndTurnAction` | — | end your turn |
 
 The list is filtered by phase and turn: during the AI's turn it's
-empty; during your MOVEMENT phase it contains only moves and deploys;
-during ACTION only attacks and the end-turn action.
+empty; during your MOVEMENT phase it contains moves and deploys (plus the
+end-turn action, once there is nothing else to do); during ACTION only
+attacks and the end-turn action.
 
 ## Switching over the variants
 
