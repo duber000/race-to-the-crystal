@@ -1,9 +1,13 @@
 # Race to the Crystal - Game Server
 # Multi-stage build: transpile Kukicha → Go, compile static binary, copy to slim runtime
 
-FROM golang:1.27rc3-bookworm AS builder
+# Builder: the Go version go.mod names, and the Kukicha release the vendored
+# stdlib is pinned to (.kukicha/stdlib/KUKICHA_VERSION). Bump them together
+# with go.mod and the vendored stdlib -- a compiler older than the sources
+# fails at the transpile step.
+FROM golang:1.27.4-bookworm AS builder
 
-ARG KUKICHA_VERSION=v0.80.1
+ARG KUKICHA_VERSION=v0.86.12
 
 # Install kukicha compiler
 RUN go install kukicha.org/kukicha/cmd/kukicha@${KUKICHA_VERSION}
@@ -23,13 +27,15 @@ COPY server/ server/
 # Remove stale transpiled Go files so kukicha regenerates from .kuki source
 RUN find game/ shared/ server/ -name 'main.go' -delete
 
-# Transpile .kuki → .go per package; disable toolchain re-exec and pin-mismatch noise in CI
-RUN KUKICHA_TOOLCHAIN=local KUKICHA_DISABLE_STDLIB_PIN_CHECK=1 kukicha build ./shared/constants/ && \
-    KUKICHA_TOOLCHAIN=local KUKICHA_DISABLE_STDLIB_PIN_CHECK=1 kukicha build ./shared/enums/ && \
-    KUKICHA_TOOLCHAIN=local KUKICHA_DISABLE_STDLIB_PIN_CHECK=1 kukicha build ./shared/errs/ && \
-    KUKICHA_TOOLCHAIN=local KUKICHA_DISABLE_STDLIB_PIN_CHECK=1 kukicha build ./shared/types/ && \
-    KUKICHA_TOOLCHAIN=local KUKICHA_DISABLE_STDLIB_PIN_CHECK=1 kukicha build ./game/ && \
-    KUKICHA_TOOLCHAIN=local KUKICHA_DISABLE_STDLIB_PIN_CHECK=1 kukicha build ./server/
+# Transpile .kuki → .go. `kukicha build` on the main package transpiles its
+# whole import closure (shared/, game/, server/); on a library package it is
+# an error, so there is nothing to gain from listing the packages one by one.
+# --skip-build leaves the compile to the explicit, static go build below.
+# KUKICHA_TOOLCHAIN=local never downloads another Go toolchain: the image
+# already carries the one go.mod names. A compiler that does not match the
+# vendored stdlib fails here, loudly -- on purpose; the pin check used to be
+# disabled, which is how the compiler pin came to lag six minor versions.
+RUN KUKICHA_TOOLCHAIN=local kukicha build --skip-build ./server/
 
 # Compile a static binary to a known path
 RUN CGO_ENABLED=0 GOOS=linux go build -o /game-server ./server/

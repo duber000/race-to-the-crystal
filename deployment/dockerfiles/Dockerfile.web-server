@@ -1,9 +1,13 @@
 # Race to the Crystal - Web Server (vanilla WebGL2 frontend + API/WS proxy)
 # Multi-stage build: transpile Kukicha → Go, compile static binary, copy to slim runtime
 
-FROM golang:1.27rc3-bookworm AS builder
+# Builder: the Go version go.mod names, and the Kukicha release the vendored
+# stdlib is pinned to (.kukicha/stdlib/KUKICHA_VERSION). Bump them together
+# with go.mod and the vendored stdlib -- a compiler older than the sources
+# fails at the transpile step.
+FROM golang:1.27.4-bookworm AS builder
 
-ARG KUKICHA_VERSION=v0.80.1
+ARG KUKICHA_VERSION=v0.86.12
 
 # Install kukicha compiler
 RUN go install kukicha.org/kukicha/cmd/kukicha@${KUKICHA_VERSION}
@@ -21,8 +25,11 @@ COPY web_server/ web_server/
 # Remove stale transpiled Go files so kukicha regenerates from .kuki source
 RUN find web_server/ -name 'main.go' -delete
 
-# Transpile .kuki → .go, then compile a static binary
-RUN KUKICHA_TOOLCHAIN=local KUKICHA_DISABLE_STDLIB_PIN_CHECK=1 kukicha build ./web_server/
+# Transpile .kuki → .go; --skip-build leaves the compile to the explicit,
+# static go build below. KUKICHA_TOOLCHAIN=local never downloads another Go
+# toolchain: the image already carries the one go.mod names. A compiler that
+# does not match the vendored stdlib fails here, loudly -- on purpose.
+RUN KUKICHA_TOOLCHAIN=local kukicha build --skip-build ./web_server/
 RUN CGO_ENABLED=0 GOOS=linux go build -o /web-server ./web_server/
 
 

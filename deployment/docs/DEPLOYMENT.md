@@ -42,7 +42,7 @@ See [Production Deployment](#production-deployment) section below for complete p
 │  Caddy (race-caddy)                             │
 │  - HTTPS with Let's Encrypt                     │
 │  - Reverse proxy to the web server              │
-│  Ports: 8880 (HTTP/HTTPS), 8444 (future)        │
+│  Ports: 8880 (HTTPS), 8444 (unused)             │
 └─────────────────┬───────────────────────────────┘
                   │
                   │ Internal network (game-net)

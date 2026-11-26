@@ -1,6 +1,9 @@
 # Production configuration
 # Replace "your-domain.com" with your actual domain before deployment
-# Uses ports 8880/8444 for rootless podman (no privileged port binding needed)
+# Uses port 8880 for rootless podman (no privileged port binding needed).
+# HTTPS only: there is no plain-HTTP listener. An earlier http://…:8880
+# redirect block bound the same port as the site below, so the two could
+# never both load.
 your-domain.com:8880 {
     # Caddy automatically provisions Let's Encrypt certificates
     # Cert files stored in mounted /data volume
@@ -32,9 +35,4 @@ your-domain.com:8880 {
         # Referrer policy
         Referrer-Policy "strict-origin-when-cross-origin"
     }
-}
-
-# Redirect HTTP to HTTPS (port 8880)
-http://your-domain.com:8880 {
-    redir https://your-domain.com:8880{uri} permanent
 }
