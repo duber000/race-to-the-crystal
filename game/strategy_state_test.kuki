@@ -1,0 +1,101 @@
+petiole game
+
+import "race-to-the-crystal/shared/types" as types
+import "stdlib/json" as jsonpkg
+import "stdlib/test"
+import "testing"
+
+# A wire state as the HTTP client actually holds it: decoded from JSON, so
+# the containers are map of string to any and list of any with every element
+# any -- not the typed shapes VisibleStateDict builds in memory. `is` is an
+# exact Go type assertion, so a reconstruction that only matches the typed
+# shapes reads nothing from this and returns an empty state.
+const wireStateJSON = `{"tokens": {"1": {"id": 1, "player_id": "player_0", "health": 10, "max_health": 10, "position": [5, 6], "is_alive": true, "is_deployed": true}, "-7": {"id": -7, "player_id": "player_1", "health": 4, "max_health": 4, "position": null, "is_alive": true, "is_deployed": true}}, "generators": [{"id": 0, "position": [4, 4], "capturing_player_id": "player_0", "is_disabled": true}], "perspective_player_id": "player_0"}`
+
+func TestStrategyStateFromJSONWireState(t: reference testing.T)
+    d := jsonpkg.Parse of JSONMap from wireStateJSON onerr panic error
+    gsRef := StrategyStateFromDict(d)
+
+    tok := gsRef.GetToken(types.TokenID(1))
+    test.AssertNotNil(t, tok)
+    if tok isnt empty
+        test.AssertEqual(t, tok.playerId, types.PlayerID("player_0"))
+        test.AssertEqual(t, tok.health, 10)
+        test.AssertEqual(t, tok.position, types.Pos(5, 6))
+        test.AssertTrue(t, tok.isDeployed)
+
+    # A masked token (position null) still parses, off board.
+    masked := gsRef.GetToken(types.TokenID(-7))
+    test.AssertNotNil(t, masked)
+    if masked isnt empty
+        test.AssertEqual(t, masked.position, types.Pos(-1, -1))
+
+    test.AssertEqual(t, len(gsRef.generators), 1)
+    if len(gsRef.generators) equals 1
+        gen := gsRef.generators[0]
+        test.AssertEqual(t, gen.id, 0)
+        test.AssertEqual(t, gen.position, types.Pos(4, 4))
+        test.AssertEqual(t, gen.capturingPlayerId, types.PlayerID("player_0"))
+        test.AssertTrue(t, gen.isDisabled)
+
+# The same dict built in memory, the way VisibleStateDict returns it.
+func TestStrategyStateFromInMemoryDicts(t: reference testing.T)
+    d := JSONMap{
+        "tokens": map of string to StateDict{
+            "2": StateDict{"id": 2, "player_id": "player_1", "health": 6, "position": list of int{7, 8}},
+        },
+        "generators": list of StateDict{
+            StateDict{"id": 1, "position": list of int{13, 13}},
+        },
+    }
+    gsRef := StrategyStateFromDict(d)
+    tok := gsRef.GetToken(types.TokenID(2))
+    test.AssertNotNil(t, tok)
+    if tok isnt empty
+        test.AssertEqual(t, tok.health, 6)
+        test.AssertEqual(t, tok.position, types.Pos(7, 8))
+    test.AssertEqual(t, len(gsRef.generators), 1)
+    if len(gsRef.generators) equals 1
+        test.AssertEqual(t, gsRef.generators[0].position, types.Pos(13, 13))
+
+# Why the reconstruction matters. bestMove scores a destination by its
+# Manhattan distance to the nearest objective. With the generators in hand the
+# held generator at (4, 4) is an objective, and the step to (4, 5) -- one cell
+# from it -- beats the step toward the crystal. Against an empty state the
+# crystal at (9, 9) is the only objective, and the crystal-bound step (listed
+# first) wins. The destinations are chosen so that only the generator's
+# presence flips the result: a destination on the crystal itself would be
+# nearest with or without the generators, and would prove nothing.
+func TestChooseActionSeesGeneratorsFromTheWireState(t: reference testing.T)
+    d := jsonpkg.Parse of JSONMap from wireStateJSON onerr panic error
+    gsRef := StrategyStateFromDict(d)
+    towardCrystal := list of int{7, 7}
+    towardGenerator := list of int{4, 5}
+    actions := list of ActionResponse{
+        MoveAction{
+            TokenID: types.TokenID(1),
+            ValidDestinations: list of list of int{towardCrystal, towardGenerator},
+        },
+    }
+
+    chosen := pickMove(t, AIStrategyName.AGGRESSIVE, actions, gsRef, "player_0")
+    test.AssertEqual(t, chosen.TokenID, types.TokenID(1))
+    test.AssertEqual(t, chosen.Destination, towardGenerator)
+
+    # The control: the same choices against a state with no generators read
+    # from the wire go toward the crystal instead.
+    emptyState := NewGameState()
+    chosen = pickMove(t, AIStrategyName.AGGRESSIVE, actions, reference of emptyState, "player_0")
+    test.AssertEqual(t, chosen.Destination, towardCrystal)
+
+# The move the strategy chooses, failing the test if it is not a move.
+func pickMove(t: reference testing.T, strategy: AIStrategyName, actions: list of ActionResponse, gs: optional reference GameState, playerId: string) ChosenMove
+    chosenRef := ChooseAction(strategy, actions, gs, types.PlayerID(playerId))
+    test.AssertNotNil(t, chosenRef, "the strategy should choose something")
+    if chosenRef is empty
+        return ChosenMove{}
+    chosen := dereference chosenRef
+    if chosen is ChosenMove as mv
+        return mv
+    test.AssertTrue(t, false, "expected a move, got {ChosenToActionMap(chosen)}")
+    return ChosenMove{}

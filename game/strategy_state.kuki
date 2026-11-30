@@ -5,6 +5,12 @@ import "stdlib/cast"
 import "stdlib/maps"
 import "stdlib/parse"
 
+# One entry of a wire container: the map key or list index it came from, and
+# the dict itself.
+type WireEntry
+    key: string
+    dict: StateDict
+
 # A GameState built from a wire state (VisibleStateDict / ToDict), holding
 # what the strategies read: the tokens (id, owner, position, health) and the
 # generators (position, holder, disabled). ChooseAction scores a move against
@@ -16,38 +22,66 @@ import "stdlib/parse"
 # dict (the HTTP AI). It is not a deserialiser: the board, players, crystal
 # and effects stay at their zero values, and it must never be used to resolve
 # rules. The rules stay on the server.
+#
+# The containers are read through wireEntries because their Go type depends
+# on where the dict came from. Built in memory (VisibleStateDict) they are
+# map of string to StateDict and list of StateDict; decoded from JSON they
+# are map of string to any and list of any with every element any. `is` is an
+# exact Go type assertion, so one pattern cannot match both: asserting only
+# the typed shapes matched neither from the wire, and silently produced an
+# empty state (game/strategy_state_test.kuki pins both shapes).
 func StrategyStateFromDict(d: JSONMap) reference GameState
     gs := NewGameState()
 
-    tokensVal, hasTokens := d["tokens"]
-    if hasTokens
-        if tokensVal is map of string to StateDict as tokens
-            for tidStr, td in tokens
-                # The map key is the id in decimal; the dict's own "id" is
-                # preferred when present.
-                keyed := parse.IntOr(tidStr, 0)
-                tid := types.TokenID(cast.ToIntOr(td["id"], keyed))
-                tok := Token{
-                    id: tid,
-                    playerId: types.PlayerID(maps.StringOr(td, "player_id", "")),
-                    health: cast.ToIntOr(td["health"], 0),
-                    maxHealth: cast.ToIntOr(td["max_health"], 0),
-                    position: wirePosition(td),
-                    isAlive: cast.ToBoolOr(td["is_alive"], true),
-                    isDeployed: cast.ToBoolOr(td["is_deployed"], false),
-                }
-                gs.tokens[tok.id] = reference of tok
+    for entry in wireEntries(d["tokens"])
+        td := entry.dict
+        # The map key is the id in decimal; the dict's own "id" is preferred
+        # when present.
+        keyed := parse.IntOr(entry.key, 0)
+        tid := types.TokenID(cast.ToIntOr(td["id"], keyed))
+        tok := Token{
+            id: tid,
+            playerId: types.PlayerID(maps.StringOr(td, "player_id", "")),
+            health: cast.ToIntOr(td["health"], 0),
+            maxHealth: cast.ToIntOr(td["max_health"], 0),
+            position: wirePosition(td),
+            isAlive: cast.ToBoolOr(td["is_alive"], true),
+            isDeployed: cast.ToBoolOr(td["is_deployed"], false),
+        }
+        gs.tokens[tid] = reference of tok
 
-    gensVal, hasGens := d["generators"]
-    if hasGens
-        if gensVal is list of StateDict as gens
-            for i, gd in gens
-                gen := NewGenerator(cast.ToIntOr(gd["id"], i), wirePosition(gd))
-                gen.capturingPlayerId = types.PlayerID(maps.StringOr(gd, "capturing_player_id", ""))
-                gen.isDisabled = cast.ToBoolOr(gd["is_disabled"], false)
-                gs.generators = append(gs.generators, gen)
+    for i, entry in wireEntries(d["generators"])
+        gd := entry.dict
+        gen := NewGenerator(cast.ToIntOr(gd["id"], i), wirePosition(gd))
+        gen.capturingPlayerId = types.PlayerID(maps.StringOr(gd, "capturing_player_id", ""))
+        gen.isDisabled = cast.ToBoolOr(gd["is_disabled"], false)
+        gs.generators = append(gs.generators, gen)
 
     return reference of gs
+
+# The dicts inside a wire container, in the container's own order, whichever
+# of the two shapes it has. Anything else is an empty list.
+func wireEntries(v: any) list of WireEntry
+    result := empty list of WireEntry
+    if v is map of string to StateDict as typed
+        for k, dv in typed
+            result = append(result, WireEntry{key: k, dict: dv})
+        return result
+    if v is list of StateDict as typedList
+        for i, dv in typedList
+            result = append(result, WireEntry{key: "{i}", dict: dv})
+        return result
+    if v is map of string to any as loose
+        for k, dv in loose
+            if dv is StateDict as dd
+                result = append(result, WireEntry{key: k, dict: dd})
+        return result
+    if v is list of any as looseList
+        for i, dv in looseList
+            if dv is StateDict as dd
+                result = append(result, WireEntry{key: "{i}", dict: dd})
+        return result
+    return result
 
 # A wire "position" ([x, y]) as a Position. A masked token under fog carries
 # null; the strategies only read the positions of the player's own tokens, so
