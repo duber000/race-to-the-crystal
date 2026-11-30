@@ -40,8 +40,13 @@ func TestGetLobbyReachesAFullWaitingLobby(t: reference testing.T)
     test.AssertEqual(t, cast.ToIntOr(lobby.data["current_players"], 0), 2)
     playersVal, hasPlayers := lobby.data["players"]
     test.AssertTrue(t, hasPlayers)
-    if playersVal is list of any as players
+    # The in-memory lobby holds a list of JSONMap; `is` is an exact Go type
+    # assertion, so the list of any a JSON decoder would produce is the wrong
+    # pattern here and the check below would silently be skipped.
+    if playersVal is list of JSONMap as players
         test.AssertEqual(t, len(players), 2)
+    else
+        test.AssertTrue(t, false, "the roster should be a list of JSONMap")
 
     # So does the other seat.
     test.AssertTrue(t, handler.HandleGetLobby(gameId, "Bearer " + guestToken).success)
