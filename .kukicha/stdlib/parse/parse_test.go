@@ -7,6 +7,7 @@ import (
 	"kukicha.org/stdlib/parse"
 	kukistring "kukicha.org/stdlib/string"
 	"kukicha.org/stdlib/test"
+	"kukicha.org/stdlib/validate"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -411,6 +412,112 @@ func TestEnvTagsDurationAndList(t *testing.T) {
 		test.AssertEqual(t, p.Value.Timeout, 250*time.Millisecond)
 		test.AssertEqual(t, p.Value.Tags, []string{"x", "y", "z"})
 		test.AssertEqual(t, p.Value.Nick, "ace")
+	} else {
+		t.Fatalf("expected Parsed, got Malformed")
+	}
+}
+
+// --- TestValidateJSONNestedCascade (issue 525) ---
+// `# kuki:validate` rules must cascade into nested structs and struct slices,
+// with field paths identifying the nested member.
+type NestedChild struct {
+	Name  string `json:"name"`
+	Stars int    `json:"stargazers_count"`
+}
+
+func (s NestedChild) Validate() []validate.FieldError {
+	var errs []validate.FieldError
+	if fe, bad := validate.CheckNonEmpty("name", s.Name); bad {
+		errs = append(errs, fe)
+	}
+	if fe, bad := validate.CheckMin("stars", int(s.Stars), 0); bad {
+		errs = append(errs, fe)
+	}
+	return errs
+}
+
+type NestedParent struct {
+	Repositories []NestedChild `json:"repositories"`
+}
+
+func TestValidateJSONNestedCascade(t *testing.T) {
+	result := parse.ValidateJSON[NestedParent](`{"repositories":[{"name":"","stargazers_count":-5}]}`)
+	if p, _isOk := result.(parse.Parsed[NestedParent]); _isOk {
+		test.AssertEqual(t, len(p.Violations), 2)
+		paths := []string{}
+		for _, v := range p.Violations {
+			paths = append(paths, v.Path)
+		}
+		test.AssertContains(t, paths, "repositories[0].name")
+		test.AssertContains(t, paths, "repositories[0].stars")
+	} else {
+		t.Fatalf("expected Parsed, got Malformed")
+	}
+}
+
+func TestValidateJSONNestedCascadeValidControl(t *testing.T) {
+	result := parse.ValidateJSON[NestedParent](`{"repositories":[{"name":"k","stargazers_count":3}]}`)
+	if p, _isOk := result.(parse.Parsed[NestedParent]); _isOk {
+		test.AssertEqual(t, len(p.Violations), 0)
+	} else {
+		t.Fatalf("expected Parsed, got Malformed")
+	}
+}
+
+// A nested struct field (not a slice) cascades with a dotted path.
+type NestedSolo struct {
+	Code string `json:"code"`
+}
+
+func (s NestedSolo) Validate() []validate.FieldError {
+	var errs []validate.FieldError
+	if fe, bad := validate.CheckNonEmpty("code", s.Code); bad {
+		errs = append(errs, fe)
+	}
+	return errs
+}
+
+type NestedHolder struct {
+	Inner NestedSolo `json:"inner"`
+}
+
+func TestValidateJSONNestedStructField(t *testing.T) {
+	result := parse.ValidateJSON[NestedHolder](`{"inner":{"code":""}}`)
+	if p, _isOk := result.(parse.Parsed[NestedHolder]); _isOk {
+		test.AssertEqual(t, len(p.Violations), 1)
+		test.AssertEqual(t, p.Violations[0].Path, "inner.code")
+	} else {
+		t.Fatalf("expected Parsed, got Malformed")
+	}
+}
+
+// A dual-surface struct — tag rules beside a hand-written Validate — must
+// surface BOTH the tag violations and the custom cross-field checks from a
+// decode; the custom surface must not be silently dropped.
+type DualUser struct {
+	Name string
+}
+
+func (s DualUser) ValidateTags() []validate.FieldError {
+	var errs []validate.FieldError
+	if fe, bad := validate.CheckNonEmpty("Name", s.Name); bad {
+		errs = append(errs, fe)
+	}
+	return errs
+}
+
+func (u DualUser) Validate() []validate.FieldError {
+	if u.Name == "forbidden" {
+		return []validate.FieldError{validate.FieldError{Path: "Name", Rule: validate.RuleOneOf, Message: "custom: name is forbidden"}}
+	}
+	return []validate.FieldError{}
+}
+
+func TestValidateJSONDualSurface(t *testing.T) {
+	result := parse.ValidateJSON[DualUser](`{"Name":"forbidden"}`)
+	if p, _isOk := result.(parse.Parsed[DualUser]); _isOk {
+		test.AssertEqual(t, len(p.Violations), 1)
+		test.AssertEqual(t, p.Violations[0].Message, "custom: name is forbidden")
 	} else {
 		t.Fatalf("expected Parsed, got Malformed")
 	}

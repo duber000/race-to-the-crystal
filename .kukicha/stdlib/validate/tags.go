@@ -11,6 +11,8 @@ package validate
 import (
 	"fmt"
 	"kukicha.org/stdlib/regex"
+	strpkg "kukicha.org/stdlib/string"
+	"reflect"
 	"slices"
 )
 
@@ -259,4 +261,159 @@ func RunTags(v any) []FieldError {
 		return tagger.ValidateTags()
 	}
 	return RunIfValidatable(v)
+}
+
+// RunTagsDeep runs the complete validation surface of v — the generated
+// ValidateTags and a hand-written Validate when both exist (the
+// dual-surface shape), else whichever single surface exists — and then
+// cascades into nested struct fields and slices/arrays/maps of structs
+// whose types carry their own tag surface, running each nested node's
+// complete surface the same way, so `# kuki:validate` rules AND custom
+// cross-field checks inside nested structs run too. Nested FieldError paths
+// are prefixed with the field's name (the `as "..."` alias / json tag when
+// present, else the Go field name) and, for list elements, the [i] index
+// ("repositories[0].name") or, for map values, the [key] segment
+// ("entries[x].code"). Reference (pointer) fields are followed when
+// non-nil; a visited set keyed by pointer identity terminates reference
+// cycles — a node reached again through a pointer is not re-validated
+// (value struct fields cannot cycle by construction). A nested struct
+// whose hand-written Validate uses a reference receiver is only found when
+// the field holds the pointer. parse.ValidateJSON, ValidateYAML, Form, and
+// Env call this so every decode surfaces the full violation set.
+// RunTags alone stays the tag-only opt-in.
+func RunTagsDeep(v any) []FieldError {
+	seen := map[uintptr]bool{}
+	return nestedTagViolations(v, seen, "")
+}
+
+// runComplete returns every violation v's own surface can produce: the
+// generated ValidateTags when present plus a hand-written Validate when
+// present, else whichever single surface exists. RunTags keeps the
+// tag-only semantics; the deep cascade runs the complete surface so a
+// dual-surface struct (tag rules beside cross-field checks) reports both.
+func runComplete(v any) []FieldError {
+	if tagger, _isOk := v.(TagValidatable); _isOk {
+		out := tagger.ValidateTags()
+		for _, e := range RunIfValidatable(v) {
+			out = append(out, e)
+		}
+		return out
+	}
+	return RunIfValidatable(v)
+}
+
+// maxUnwrapDepth bounds the pointer/interface unwrap loop — a sanity cap, not
+// a semantic limit: chains this deep in real data are pathological.
+const maxUnwrapDepth = 8
+
+// nestedTagViolations walks v (a struct, a pointer/reference to a struct, or
+// an interface holding either) and returns that struct's violations relative
+// to it, prefixed with `prefix` ("", "Next.", "head.Next[2]."). The pointer
+// guard runs before the tag surface, so a re-entered node contributes nothing.
+func nestedTagViolations(v any, seen map[uintptr]bool, prefix string) []FieldError {
+	rv := reflect.ValueOf(v)
+	for range maxUnwrapDepth {
+		if rv.Kind() == reflect.Pointer {
+			key := rv.Pointer()
+			if key != 0 && seen[key] {
+				return []FieldError{}
+			}
+			if key != 0 {
+				seen[key] = true
+			}
+			if rv.IsNil() {
+				return []FieldError{}
+			}
+			rv = rv.Elem()
+		} else if rv.Kind() == reflect.Interface {
+			if rv.IsNil() {
+				return []FieldError{}
+			}
+			rv = rv.Elem()
+		} else {
+			break
+		}
+	}
+	if rv.Kind() != reflect.Struct {
+		return []FieldError{}
+	}
+	var out []FieldError
+	for _, e := range runComplete(v) {
+		if prefix == "" {
+			out = append(out, e)
+		} else {
+			out = append(out, FieldError{Path: prefix + e.Path, Rule: e.Rule, Message: e.Message})
+		}
+	}
+	rt := rv.Type()
+	for field := range rt.Fields() {
+		if !field.IsExported() {
+			continue
+		}
+		fv := rv.Field(field.Index[0])
+		out = append(out, fieldTagViolations(prefix+tagOrGoName(field), fv, seen)...)
+	}
+	return out
+}
+
+// fieldTagViolations returns the prefixed violations for one struct field:
+// a struct field (or non-nil pointer to one, or an interface holding either)
+// validates the child and descends; a slice/array whose elements could carry
+// a nested surface (structs, pointers, deeper collections, interfaces)
+// validates each element with an [i] path segment; a map does the same for
+// each value with a [key] segment. Other shapes carry no nested tag surface.
+func fieldTagViolations(path string, fv reflect.Value, seen map[uintptr]bool) []FieldError {
+	if fv.Kind() == reflect.Struct || fv.Kind() == reflect.Interface {
+		return nestedTagViolations(fv.Interface(), seen, fmt.Sprintf("%v.", path))
+	}
+	if fv.Kind() == reflect.Pointer {
+		if fv.IsNil() {
+			return []FieldError{}
+		}
+		return nestedTagViolations(fv.Interface(), seen, fmt.Sprintf("%v.", path))
+	}
+	if fv.Kind() == reflect.Slice || fv.Kind() == reflect.Array {
+		if !nestedElemKind(fv.Type().Elem().Kind()) {
+			return []FieldError{}
+		}
+		var out []FieldError
+		for i := range fv.Len() {
+			out = append(out, fieldTagViolations(fmt.Sprintf("%v[%v]", path, i), fv.Index(i), seen)...)
+		}
+		return out
+	}
+	if fv.Kind() == reflect.Map {
+		if fv.IsNil() {
+			return []FieldError{}
+		}
+		var out []FieldError
+		for _, k := range fv.MapKeys() {
+			out = append(out, fieldTagViolations(fmt.Sprintf("%v[%v]", path, k.Interface()), fv.MapIndex(k), seen)...)
+		}
+		return out
+	}
+	return []FieldError{}
+}
+
+// nestedElemKind reports whether a collection's element could itself carry a
+// nested tag surface: structs and pointers (the direct cascade), deeper
+// collections ([][]Child, maps of structs), and interfaces holding any of
+// them. Flat scalars skip the per-element walk entirely.
+func nestedElemKind(k reflect.Kind) bool {
+	return k == reflect.Struct || k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map || k == reflect.Interface
+}
+
+// tagOrGoName picks the path segment for a field: the json tag's primary name
+// (the `as "..."` alias, before any comma), else the Go field name. A json
+// tag with an empty primary name (",omitempty") falls back to the Go field
+// name, matching encoding/json.
+func tagOrGoName(field reflect.StructField) string {
+	name := field.Tag.Get("json")
+	if len(name) != 0 && name != "-" {
+		first, _, _ := strpkg.Cut(name, ",")
+		if len(first) != 0 {
+			return first
+		}
+	}
+	return field.Name
 }

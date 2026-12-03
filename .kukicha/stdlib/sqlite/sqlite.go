@@ -27,6 +27,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver"
 	"kukicha.org/stdlib/cast"
 	"kukicha.org/stdlib/db"
+	"kukicha.org/stdlib/encoding"
 	"kukicha.org/stdlib/errors"
 	"kukicha.org/stdlib/files"
 	strpkg "kukicha.org/stdlib/string"
@@ -1069,6 +1070,9 @@ func formatSQLValue(v any) string {
 		} else {
 			return "0"
 		}
+	}
+	if blob, _isOk := v.([]byte); _isOk {
+		return "X'" + strpkg.ToUpper(encoding.HexEncode(blob)) + "'"
 	}
 	s := fmt.Sprintf("%v", v)
 	return "'" + strpkg.ReplaceAll(s, "'", "''") + "'"

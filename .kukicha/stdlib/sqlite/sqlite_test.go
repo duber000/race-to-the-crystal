@@ -928,24 +928,74 @@ func TestDump(t *testing.T) {
 	}
 }
 
-func TestAddNotNull(t *testing.T) {
-	t.Run("add NOT NULL to column", func(t *testing.T) {
+type DumpBlobRow struct {
+	Data  []byte `json:"data"`
+	Dtype string `json:"dtype"`
+	Txt   string `json:"txt"`
+}
+
+func TestDumpBlobRoundTrip(t *testing.T) {
+	t.Run("blob column round-trips through dump", func(t *testing.T) {
 		pool, err_105 := sqlite.OpenMemory()
 		if err_105 != nil {
 			panic(fmt.Sprintf("open: %v", err_105))
 		}
 		defer db.Close(pool)
-		_, err_106 := db.Exec(pool, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+		_, err_106 := db.Exec(pool, "CREATE TABLE t (id INTEGER, data BLOB, txt TEXT)")
 		if err_106 != nil {
 			panic(fmt.Sprintf("create: %v", err_106))
 		}
-		_, err_107 := db.Exec(pool, "INSERT INTO items (name) VALUES (?)", "widget")
+		_, err_107 := db.Exec(pool, "INSERT INTO t VALUES (?, ?, ?)", 1, []byte{0x00, 0xde, 0xad, 0xbe, 0xef, 0x00}, "it's a 'quoted' text")
 		if err_107 != nil {
 			panic(fmt.Sprintf("insert: %v", err_107))
 		}
-		err_108 := sqlite.AddNotNull(pool, "items", "name")
+		dump, err_108 := sqlite.Dump(pool)
 		if err_108 != nil {
-			panic(fmt.Sprintf("add not null: %v", err_108))
+			panic(fmt.Sprintf("dump: %v", err_108))
+		}
+		test.AssertTrue(t, strpkg.Contains(dump, "X'00DEADBEEF00'"))
+		test.AssertTrue(t, strpkg.Contains(dump, "'it''s a ''quoted'' text'"))
+		pool2, err_109 := sqlite.OpenMemory()
+		if err_109 != nil {
+			panic(fmt.Sprintf("restore open: %v", err_109))
+		}
+		defer db.Close(pool2)
+		_, err_110 := db.Exec(pool2, dump)
+		if err_110 != nil {
+			panic(fmt.Sprintf("restore: %v", err_110))
+		}
+		row, err_111 := db.ScanRow[DumpBlobRow](db.QueryRow(pool2, "SELECT data, typeof(data) AS dtype, txt FROM t"))
+		if err_111 != nil {
+			panic(fmt.Sprintf("scan: %v", err_111))
+		}
+		test.AssertEqual(t, row.Dtype, "blob")
+		want := []byte{0x00, 0xde, 0xad, 0xbe, 0xef, 0x00}
+		test.AssertEqual(t, len(row.Data), len(want))
+		for i, b := range row.Data {
+			test.AssertEqual(t, b, want[i])
+		}
+		test.AssertEqual(t, row.Txt, "it's a 'quoted' text")
+	})
+}
+
+func TestAddNotNull(t *testing.T) {
+	t.Run("add NOT NULL to column", func(t *testing.T) {
+		pool, err_112 := sqlite.OpenMemory()
+		if err_112 != nil {
+			panic(fmt.Sprintf("open: %v", err_112))
+		}
+		defer db.Close(pool)
+		_, err_113 := db.Exec(pool, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+		if err_113 != nil {
+			panic(fmt.Sprintf("create: %v", err_113))
+		}
+		_, err_114 := db.Exec(pool, "INSERT INTO items (name) VALUES (?)", "widget")
+		if err_114 != nil {
+			panic(fmt.Sprintf("insert: %v", err_114))
+		}
+		err_115 := sqlite.AddNotNull(pool, "items", "name")
+		if err_115 != nil {
+			panic(fmt.Sprintf("add not null: %v", err_115))
 		}
 		_, err := db.Exec(pool, "INSERT INTO items (name) VALUES (NULL)")
 		test.AssertError(t, err)
@@ -954,79 +1004,79 @@ func TestAddNotNull(t *testing.T) {
 
 func TestDropNotNull(t *testing.T) {
 	t.Run("drop NOT NULL from column", func(t *testing.T) {
-		pool, err_109 := sqlite.OpenMemory()
-		if err_109 != nil {
-			panic(fmt.Sprintf("open: %v", err_109))
+		pool, err_116 := sqlite.OpenMemory()
+		if err_116 != nil {
+			panic(fmt.Sprintf("open: %v", err_116))
 		}
 		defer db.Close(pool)
-		_, err_110 := db.Exec(pool, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
-		if err_110 != nil {
-			panic(fmt.Sprintf("create: %v", err_110))
+		_, err_117 := db.Exec(pool, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+		if err_117 != nil {
+			panic(fmt.Sprintf("create: %v", err_117))
 		}
-		err_111 := sqlite.DropNotNull(pool, "items", "name")
-		if err_111 != nil {
-			panic(fmt.Sprintf("drop not null: %v", err_111))
+		err_118 := sqlite.DropNotNull(pool, "items", "name")
+		if err_118 != nil {
+			panic(fmt.Sprintf("drop not null: %v", err_118))
 		}
-		_, err_112 := db.Exec(pool, "INSERT INTO items (name) VALUES (NULL)")
-		if err_112 != nil {
-			panic(fmt.Sprintf("insert null: %v", err_112))
+		_, err_119 := db.Exec(pool, "INSERT INTO items (name) VALUES (NULL)")
+		if err_119 != nil {
+			panic(fmt.Sprintf("insert null: %v", err_119))
 		}
 	})
 }
 
 func TestAddCheck(t *testing.T) {
 	t.Run("add CHECK constraint", func(t *testing.T) {
-		pool, err_113 := sqlite.OpenMemory()
-		if err_113 != nil {
-			panic(fmt.Sprintf("open: %v", err_113))
+		pool, err_120 := sqlite.OpenMemory()
+		if err_120 != nil {
+			panic(fmt.Sprintf("open: %v", err_120))
 		}
 		defer db.Close(pool)
-		_, err_114 := db.Exec(pool, "CREATE TABLE ages (id INTEGER PRIMARY KEY, age INTEGER)")
-		if err_114 != nil {
-			panic(fmt.Sprintf("create: %v", err_114))
+		_, err_121 := db.Exec(pool, "CREATE TABLE ages (id INTEGER PRIMARY KEY, age INTEGER)")
+		if err_121 != nil {
+			panic(fmt.Sprintf("create: %v", err_121))
 		}
-		err_115 := sqlite.AddCheck(pool, "ages", "age >= 0")
-		if err_115 != nil {
-			panic(fmt.Sprintf("add check: %v", err_115))
+		err_122 := sqlite.AddCheck(pool, "ages", "age >= 0")
+		if err_122 != nil {
+			panic(fmt.Sprintf("add check: %v", err_122))
 		}
 		_, err := db.Exec(pool, "INSERT INTO ages (age) VALUES (?)", -1)
 		test.AssertError(t, err)
-		_, err_116 := db.Exec(pool, "INSERT INTO ages (age) VALUES (?)", 25)
-		if err_116 != nil {
-			panic(fmt.Sprintf("insert: %v", err_116))
+		_, err_123 := db.Exec(pool, "INSERT INTO ages (age) VALUES (?)", 25)
+		if err_123 != nil {
+			panic(fmt.Sprintf("insert: %v", err_123))
 		}
 	})
 }
 
 func TestDropCheck(t *testing.T) {
 	t.Run("drop named CHECK constraint", func(t *testing.T) {
-		pool, err_117 := sqlite.OpenMemory()
-		if err_117 != nil {
-			panic(fmt.Sprintf("open: %v", err_117))
+		pool, err_124 := sqlite.OpenMemory()
+		if err_124 != nil {
+			panic(fmt.Sprintf("open: %v", err_124))
 		}
 		defer db.Close(pool)
-		_, err_118 := db.Exec(pool, "CREATE TABLE ages (id INTEGER PRIMARY KEY, age INTEGER, CONSTRAINT age_positive CHECK (age >= 0))")
-		if err_118 != nil {
-			panic(fmt.Sprintf("create: %v", err_118))
+		_, err_125 := db.Exec(pool, "CREATE TABLE ages (id INTEGER PRIMARY KEY, age INTEGER, CONSTRAINT age_positive CHECK (age >= 0))")
+		if err_125 != nil {
+			panic(fmt.Sprintf("create: %v", err_125))
 		}
 		_, err := db.Exec(pool, "INSERT INTO ages (age) VALUES (?)", -1)
 		test.AssertError(t, err)
-		err_119 := sqlite.DropCheck(pool, "ages", "age_positive")
-		if err_119 != nil {
-			panic(fmt.Sprintf("drop check: %v", err_119))
+		err_126 := sqlite.DropCheck(pool, "ages", "age_positive")
+		if err_126 != nil {
+			panic(fmt.Sprintf("drop check: %v", err_126))
 		}
-		_, err_120 := db.Exec(pool, "INSERT INTO ages (age) VALUES (?)", -1)
-		if err_120 != nil {
-			panic(fmt.Sprintf("insert: %v", err_120))
+		_, err_127 := db.Exec(pool, "INSERT INTO ages (age) VALUES (?)", -1)
+		if err_127 != nil {
+			panic(fmt.Sprintf("insert: %v", err_127))
 		}
 	})
 }
 
 func TestAddNotNullInvalidName(t *testing.T) {
 	t.Run("reject invalid names", func(t *testing.T) {
-		pool, err_121 := sqlite.OpenMemory()
-		if err_121 != nil {
-			panic(fmt.Sprintf("open: %v", err_121))
+		pool, err_128 := sqlite.OpenMemory()
+		if err_128 != nil {
+			panic(fmt.Sprintf("open: %v", err_128))
 		}
 		defer db.Close(pool)
 		err := sqlite.AddNotNull(pool, "table; DROP TABLE users", "col")
@@ -1038,9 +1088,9 @@ func TestAddNotNullInvalidName(t *testing.T) {
 
 func TestAddCheckInvalid(t *testing.T) {
 	t.Run("reject empty expression", func(t *testing.T) {
-		pool, err_122 := sqlite.OpenMemory()
-		if err_122 != nil {
-			panic(fmt.Sprintf("open: %v", err_122))
+		pool, err_129 := sqlite.OpenMemory()
+		if err_129 != nil {
+			panic(fmt.Sprintf("open: %v", err_129))
 		}
 		defer db.Close(pool)
 		err := sqlite.AddCheck(pool, "t", "")
@@ -1050,33 +1100,33 @@ func TestAddCheckInvalid(t *testing.T) {
 
 func TestReindexExpressions(t *testing.T) {
 	t.Run("reindex expressions succeeds", func(t *testing.T) {
-		pool, err_123 := sqlite.OpenMemory()
-		if err_123 != nil {
-			panic(fmt.Sprintf("open: %v", err_123))
+		pool, err_130 := sqlite.OpenMemory()
+		if err_130 != nil {
+			panic(fmt.Sprintf("open: %v", err_130))
 		}
 		defer db.Close(pool)
-		_, err_124 := db.Exec(pool, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
-		if err_124 != nil {
-			panic(fmt.Sprintf("create: %v", err_124))
+		_, err_131 := db.Exec(pool, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+		if err_131 != nil {
+			panic(fmt.Sprintf("create: %v", err_131))
 		}
-		_, err_125 := db.Exec(pool, "CREATE INDEX idx_name_lower ON items (lower(name))")
-		if err_125 != nil {
-			panic(fmt.Sprintf("index: %v", err_125))
+		_, err_132 := db.Exec(pool, "CREATE INDEX idx_name_lower ON items (lower(name))")
+		if err_132 != nil {
+			panic(fmt.Sprintf("index: %v", err_132))
 		}
-		_, err_126 := db.Exec(pool, "INSERT INTO items (name) VALUES (?)", "Hello")
-		if err_126 != nil {
-			panic(fmt.Sprintf("insert: %v", err_126))
+		_, err_133 := db.Exec(pool, "INSERT INTO items (name) VALUES (?)", "Hello")
+		if err_133 != nil {
+			panic(fmt.Sprintf("insert: %v", err_133))
 		}
-		err_127 := sqlite.ReindexExpressions(pool)
-		if err_127 != nil {
-			panic(fmt.Sprintf("reindex: %v", err_127))
+		err_134 := sqlite.ReindexExpressions(pool)
+		if err_134 != nil {
+			panic(fmt.Sprintf("reindex: %v", err_134))
 		}
 		rawDB := db.RawDB(pool)
 		row := rawDB.QueryRow("SELECT name FROM items WHERE lower(name) = ?", "hello")
 		result := ""
-		err_128 := row.Scan(&result)
-		if err_128 != nil {
-			panic(fmt.Sprintf("scan: %v", err_128))
+		err_135 := row.Scan(&result)
+		if err_135 != nil {
+			panic(fmt.Sprintf("scan: %v", err_135))
 		}
 		test.AssertEqual(t, result, "Hello")
 	})
@@ -1096,15 +1146,15 @@ func TestColumns(t *testing.T) {
 	cases := []ColumnsCase{ColumnsCase{name: "returns all columns with metadata", createSQL: "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, qty INTEGER DEFAULT 0)", table: "items", wantLen: 3, wantFirst: "id", wantPK: 1}, ColumnsCase{name: "empty table name", createSQL: "", table: "", wantLen: 0, wantFirst: "", wantPK: 0}}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			pool, err_129 := sqlite.OpenMemory()
-			if err_129 != nil {
-				panic(fmt.Sprintf("open: %v", err_129))
+			pool, err_136 := sqlite.OpenMemory()
+			if err_136 != nil {
+				panic(fmt.Sprintf("open: %v", err_136))
 			}
 			defer db.Close(pool)
 			if tc.createSQL != "" {
-				_, err_130 := db.Exec(pool, tc.createSQL)
-				if err_130 != nil {
-					panic(fmt.Sprintf("create: %v", err_130))
+				_, err_137 := db.Exec(pool, tc.createSQL)
+				if err_137 != nil {
+					panic(fmt.Sprintf("create: %v", err_137))
 				}
 			}
 			cols, err := sqlite.Columns(pool, tc.table)
@@ -1142,14 +1192,14 @@ func TestIndexes(t *testing.T) {
 			pool := setupTestDB(t)
 			defer db.Close(pool)
 			for _, sql := range tc.createIndexSQL {
-				_, err_131 := db.Exec(pool, sql)
-				if err_131 != nil {
-					panic(fmt.Sprintf("create index: %v", err_131))
+				_, err_138 := db.Exec(pool, sql)
+				if err_138 != nil {
+					panic(fmt.Sprintf("create index: %v", err_138))
 				}
 			}
-			idxs, err_132 := sqlite.Indexes(pool, "users")
-			if err_132 != nil {
-				panic(fmt.Sprintf("indexes: %v", err_132))
+			idxs, err_139 := sqlite.Indexes(pool, "users")
+			if err_139 != nil {
+				panic(fmt.Sprintf("indexes: %v", err_139))
 			}
 			test.AssertEqual(t, len(idxs), tc.wantLen)
 			if tc.wantLen > 0 {
@@ -1181,20 +1231,20 @@ func TestForeignKeys(t *testing.T) {
 	cases := []ForeignKeysCase{ForeignKeysCase{name: "lists single-column foreign key", createSQL: []string{"CREATE TABLE parents (id INTEGER PRIMARY KEY)", "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parents(id))"}, table: "children", wantLen: 1, wantTable: "parents", wantFrom: "parent_id"}, ForeignKeysCase{name: "compound foreign key", createSQL: []string{"CREATE TABLE depts (campus TEXT, code TEXT, PRIMARY KEY (campus, code))", "CREATE TABLE courses (id INTEGER PRIMARY KEY, campus TEXT, dept_code TEXT, FOREIGN KEY (campus, dept_code) REFERENCES depts)"}, table: "courses", wantLen: 2, wantTable: "depts", wantFrom: "campus"}, ForeignKeysCase{name: "no foreign keys", createSQL: []string{"CREATE TABLE standalone (id INTEGER PRIMARY KEY)"}, table: "standalone", wantLen: 0, wantTable: "", wantFrom: ""}}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			pool, err_133 := sqlite.OpenMemory()
-			if err_133 != nil {
-				panic(fmt.Sprintf("open: %v", err_133))
+			pool, err_140 := sqlite.OpenMemory()
+			if err_140 != nil {
+				panic(fmt.Sprintf("open: %v", err_140))
 			}
 			defer db.Close(pool)
 			for _, sql := range tc.createSQL {
-				_, err_134 := db.Exec(pool, sql)
-				if err_134 != nil {
-					panic(fmt.Sprintf("create: %v", err_134))
+				_, err_141 := db.Exec(pool, sql)
+				if err_141 != nil {
+					panic(fmt.Sprintf("create: %v", err_141))
 				}
 			}
-			fks, err_135 := sqlite.ForeignKeys(pool, tc.table)
-			if err_135 != nil {
-				panic(fmt.Sprintf("foreign keys: %v", err_135))
+			fks, err_142 := sqlite.ForeignKeys(pool, tc.table)
+			if err_142 != nil {
+				panic(fmt.Sprintf("foreign keys: %v", err_142))
 			}
 			test.AssertEqual(t, len(fks), tc.wantLen)
 			if tc.wantLen > 0 {
@@ -1222,17 +1272,17 @@ func TestDropIndex(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := setupTestDB(t)
 			defer db.Close(pool)
-			_, err_136 := db.Exec(pool, "CREATE INDEX idx_name ON users (name)")
-			if err_136 != nil {
-				panic(fmt.Sprintf("create index: %v", err_136))
+			_, err_143 := db.Exec(pool, "CREATE INDEX idx_name ON users (name)")
+			if err_143 != nil {
+				panic(fmt.Sprintf("create index: %v", err_143))
 			}
-			err_137 := sqlite.DropIndexWithIgnore(pool, "idx_name", tc.ignore)
-			if err_137 != nil {
-				panic(fmt.Sprintf("drop: %v", err_137))
+			err_144 := sqlite.DropIndexWithIgnore(pool, "idx_name", tc.ignore)
+			if err_144 != nil {
+				panic(fmt.Sprintf("drop: %v", err_144))
 			}
-			idxs, err_138 := sqlite.Indexes(pool, "users")
-			if err_138 != nil {
-				panic(fmt.Sprintf("indexes: %v", err_138))
+			idxs, err_145 := sqlite.Indexes(pool, "users")
+			if err_145 != nil {
+				panic(fmt.Sprintf("indexes: %v", err_145))
 			}
 			test.AssertEqual(t, len(idxs), 0)
 		})
@@ -1256,9 +1306,9 @@ func TestDropIndexMissing(t *testing.T) {
 
 func TestDropIndexInvalidName(t *testing.T) {
 	t.Run("reject injection attempt", func(t *testing.T) {
-		pool, err_139 := sqlite.OpenMemory()
-		if err_139 != nil {
-			panic(fmt.Sprintf("open: %v", err_139))
+		pool, err_146 := sqlite.OpenMemory()
+		if err_146 != nil {
+			panic(fmt.Sprintf("open: %v", err_146))
 		}
 		defer db.Close(pool)
 		err := sqlite.DropIndex(pool, "idx; DROP TABLE users")
@@ -1274,15 +1324,15 @@ var regexpPool *db.Pool
 // are installed before any connection opens.
 func ensureRegexpPool(t *testing.T) db.Pool {
 	regexpOnce.Do(func() {
-		f, err_140 := os.CreateTemp("", "kuki-sqlite-ext-*.db")
-		if err_140 != nil {
-			panic(fmt.Sprintf("temp: %v", err_140))
+		f, err_147 := os.CreateTemp("", "kuki-sqlite-ext-*.db")
+		if err_147 != nil {
+			panic(fmt.Sprintf("temp: %v", err_147))
 		}
 		path := f.Name()
 		_ = f.Close()
-		p, err_141 := sqlite.OpenWithExtensions(path, map[string]string{}, regexpext.Register)
-		if err_141 != nil {
-			panic(fmt.Sprintf("open: %v", err_141))
+		p, err_148 := sqlite.OpenWithExtensions(path, map[string]string{}, regexpext.Register)
+		if err_148 != nil {
+			panic(fmt.Sprintf("open: %v", err_148))
 		}
 		regexpPool = &p
 	})
@@ -1295,9 +1345,9 @@ func ensureRegexpPool(t *testing.T) db.Pool {
 func scalarString(pool db.Pool, query string) string {
 	row := db.RawDB(pool).QueryRow(query)
 	out := ""
-	err_142 := row.Scan(&out)
-	if err_142 != nil {
-		panic(fmt.Sprintf("scan: %v", err_142))
+	err_149 := row.Scan(&out)
+	if err_149 != nil {
+		panic(fmt.Sprintf("scan: %v", err_149))
 	}
 	return out
 }
@@ -1306,16 +1356,16 @@ func TestOpenWithExtensions_Regexp(t *testing.T) {
 	pool := ensureRegexpPool(t)
 	defer db.Close(pool)
 	t.Run("empty pragmas inherit Open defaults", func(t *testing.T) {
-		mode, err_143 := sqlite.Pragma(pool, "journal_mode")
-		if err_143 != nil {
-			panic(fmt.Sprintf("pragma: %v", err_143))
+		mode, err_150 := sqlite.Pragma(pool, "journal_mode")
+		if err_150 != nil {
+			panic(fmt.Sprintf("pragma: %v", err_150))
 		}
 		test.AssertEqual(t, mode, "wal")
 	})
 	t.Run("regexp_like matches", func(t *testing.T) {
-		n, err_144 := db.Count(pool, "SELECT regexp_like('hello world', '^hello')")
-		if err_144 != nil {
-			panic(fmt.Sprintf("count: %v", err_144))
+		n, err_151 := db.Count(pool, "SELECT regexp_like('hello world', '^hello')")
+		if err_151 != nil {
+			panic(fmt.Sprintf("count: %v", err_151))
 		}
 		test.AssertEqual(t, n, int64(1))
 	})
@@ -1324,9 +1374,9 @@ func TestOpenWithExtensions_Regexp(t *testing.T) {
 		test.AssertEqual(t, got, "key=value")
 	})
 	t.Run("regexp_like does not match", func(t *testing.T) {
-		n, err_145 := db.Count(pool, "SELECT regexp_like('hello world', '^world')")
-		if err_145 != nil {
-			panic(fmt.Sprintf("count: %v", err_145))
+		n, err_152 := db.Count(pool, "SELECT regexp_like('hello world', '^world')")
+		if err_152 != nil {
+			panic(fmt.Sprintf("count: %v", err_152))
 		}
 		test.AssertEqual(t, n, int64(0))
 	})
@@ -1336,30 +1386,30 @@ func TestColumnExists(t *testing.T) {
 	pool := setupTestDB(t)
 	defer db.Close(pool)
 	t.Run("column exists exact case", func(t *testing.T) {
-		exists, err_146 := sqlite.ColumnExists(pool, "users", "name")
-		if err_146 != nil {
-			panic(fmt.Sprintf("ColumnExists: %v", err_146))
+		exists, err_153 := sqlite.ColumnExists(pool, "users", "name")
+		if err_153 != nil {
+			panic(fmt.Sprintf("ColumnExists: %v", err_153))
 		}
 		test.AssertEqual(t, exists, true)
 	})
 	t.Run("column exists case insensitive", func(t *testing.T) {
-		exists, err_147 := sqlite.ColumnExists(pool, "users", "EMAIL")
-		if err_147 != nil {
-			panic(fmt.Sprintf("ColumnExists: %v", err_147))
+		exists, err_154 := sqlite.ColumnExists(pool, "users", "EMAIL")
+		if err_154 != nil {
+			panic(fmt.Sprintf("ColumnExists: %v", err_154))
 		}
 		test.AssertEqual(t, exists, true)
 	})
 	t.Run("column does not exist", func(t *testing.T) {
-		exists, err_148 := sqlite.ColumnExists(pool, "users", "missing_col")
-		if err_148 != nil {
-			panic(fmt.Sprintf("ColumnExists: %v", err_148))
+		exists, err_155 := sqlite.ColumnExists(pool, "users", "missing_col")
+		if err_155 != nil {
+			panic(fmt.Sprintf("ColumnExists: %v", err_155))
 		}
 		test.AssertEqual(t, exists, false)
 	})
 	t.Run("table does not exist returns false", func(t *testing.T) {
-		exists, err_149 := sqlite.ColumnExists(pool, "nonexistent_table", "id")
-		if err_149 != nil {
-			panic(fmt.Sprintf("ColumnExists: %v", err_149))
+		exists, err_156 := sqlite.ColumnExists(pool, "nonexistent_table", "id")
+		if err_156 != nil {
+			panic(fmt.Sprintf("ColumnExists: %v", err_156))
 		}
 		test.AssertEqual(t, exists, false)
 	})
@@ -1370,9 +1420,9 @@ func TestVectorPackUnpack(t *testing.T) {
 		original := []float32{1.5, -2.25, 0.0, 42.125}
 		blob := sqlite.PackVector(original)
 		test.AssertEqual(t, len(blob), 16)
-		unpacked, err_150 := sqlite.UnpackVector(blob)
-		if err_150 != nil {
-			panic(fmt.Sprintf("unpack: %v", err_150))
+		unpacked, err_157 := sqlite.UnpackVector(blob)
+		if err_157 != nil {
+			panic(fmt.Sprintf("unpack: %v", err_157))
 		}
 		test.AssertEqual(t, len(unpacked), 4)
 		test.AssertEqual(t, unpacked[0], float32(1.5))
@@ -1384,9 +1434,9 @@ func TestVectorPackUnpack(t *testing.T) {
 		original := []float32{}
 		blob := sqlite.PackVector(original)
 		test.AssertEqual(t, len(blob), 0)
-		unpacked, err_151 := sqlite.UnpackVector(blob)
-		if err_151 != nil {
-			panic(fmt.Sprintf("unpack: %v", err_151))
+		unpacked, err_158 := sqlite.UnpackVector(blob)
+		if err_158 != nil {
+			panic(fmt.Sprintf("unpack: %v", err_158))
 		}
 		test.AssertEqual(t, len(unpacked), 0)
 	})
@@ -1398,9 +1448,9 @@ func TestVectorPackUnpack(t *testing.T) {
 		original := []float64{1.5, -2.25, 0.0, 42.125}
 		blob := sqlite.PackVector64(original)
 		test.AssertEqual(t, len(blob), 16)
-		unpacked, err_152 := sqlite.UnpackVector64(blob)
-		if err_152 != nil {
-			panic(fmt.Sprintf("unpack64: %v", err_152))
+		unpacked, err_159 := sqlite.UnpackVector64(blob)
+		if err_159 != nil {
+			panic(fmt.Sprintf("unpack64: %v", err_159))
 		}
 		test.AssertEqual(t, len(unpacked), 4)
 		test.AssertEqual(t, unpacked[0], 1.5)
@@ -1480,19 +1530,19 @@ func TestTransactionBeginsImmediate(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "immediate.db")
 	zeroTimeout := map[string]string{"busy_timeout": "0"}
-	holder, err_153 := sqlite.OpenWith(path, zeroTimeout)
-	if err_153 != nil {
-		panic(fmt.Sprintf("open holder: %v", err_153))
+	holder, err_160 := sqlite.OpenWith(path, zeroTimeout)
+	if err_160 != nil {
+		panic(fmt.Sprintf("open holder: %v", err_160))
 	}
 	defer db.Close(holder)
-	contender, err_154 := sqlite.OpenWith(path, zeroTimeout)
-	if err_154 != nil {
-		panic(fmt.Sprintf("open contender: %v", err_154))
+	contender, err_161 := sqlite.OpenWith(path, zeroTimeout)
+	if err_161 != nil {
+		panic(fmt.Sprintf("open contender: %v", err_161))
 	}
 	defer db.Close(contender)
-	_, err_155 := db.Exec(holder, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
-	if err_155 != nil {
-		panic(fmt.Sprintf("create: %v", err_155))
+	_, err_162 := db.Exec(holder, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+	if err_162 != nil {
+		panic(fmt.Sprintf("create: %v", err_162))
 	}
 	started := make(chan bool)
 	release := make(chan bool)
@@ -1540,23 +1590,23 @@ func TestTransactionLinearizableExclusive(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "exclusive.db")
 	journals := map[string]string{"journal_mode": "DELETE", "busy_timeout": "0"}
-	holder, err_156 := sqlite.OpenWith(path, journals)
-	if err_156 != nil {
-		panic(fmt.Sprintf("open holder: %v", err_156))
+	holder, err_163 := sqlite.OpenWith(path, journals)
+	if err_163 != nil {
+		panic(fmt.Sprintf("open holder: %v", err_163))
 	}
 	defer db.Close(holder)
-	reader, err_157 := sqlite.OpenWith(path, journals)
-	if err_157 != nil {
-		panic(fmt.Sprintf("open reader: %v", err_157))
+	reader, err_164 := sqlite.OpenWith(path, journals)
+	if err_164 != nil {
+		panic(fmt.Sprintf("open reader: %v", err_164))
 	}
 	defer db.Close(reader)
-	_, err_158 := db.Exec(holder, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
-	if err_158 != nil {
-		panic(fmt.Sprintf("create: %v", err_158))
+	_, err_165 := db.Exec(holder, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+	if err_165 != nil {
+		panic(fmt.Sprintf("create: %v", err_165))
 	}
-	_, err_159 := db.Exec(holder, "INSERT INTO users (name, email) VALUES (?, ?)", "Alice", "alice@example.com")
-	if err_159 != nil {
-		panic(fmt.Sprintf("seed: %v", err_159))
+	_, err_166 := db.Exec(holder, "INSERT INTO users (name, email) VALUES (?, ?)", "Alice", "alice@example.com")
+	if err_166 != nil {
+		panic(fmt.Sprintf("seed: %v", err_166))
 	}
 	t.Run("serializable transaction leaves readers free", func(t *testing.T) {
 		started := make(chan bool)
@@ -1604,31 +1654,31 @@ func TestTransactionLinearizableExclusive(t *testing.T) {
 func TestOpenExisting_ReadRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "ro.db")
-	seed, err_160 := sqlite.Open(dbPath)
-	if err_160 != nil {
-		panic(fmt.Sprintf("seed open failed: %v", err_160))
+	seed, err_167 := sqlite.Open(dbPath)
+	if err_167 != nil {
+		panic(fmt.Sprintf("seed open failed: %v", err_167))
 	}
-	_, err_161 := db.Exec(seed, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-	if err_161 != nil {
-		panic(fmt.Sprintf("create failed: %v", err_161))
+	_, err_168 := db.Exec(seed, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+	if err_168 != nil {
+		panic(fmt.Sprintf("create failed: %v", err_168))
 	}
-	_, err_162 := db.Exec(seed, "INSERT INTO users (name) VALUES ('Alice')")
-	if err_162 != nil {
-		panic(fmt.Sprintf("insert failed: %v", err_162))
+	_, err_169 := db.Exec(seed, "INSERT INTO users (name) VALUES ('Alice')")
+	if err_169 != nil {
+		panic(fmt.Sprintf("insert failed: %v", err_169))
 	}
 	_ = db.Close(seed)
-	pool, err_163 := sqlite.OpenExisting(dbPath)
-	if err_163 != nil {
-		panic(fmt.Sprintf("ro open failed: %v", err_163))
+	pool, err_170 := sqlite.OpenExisting(dbPath)
+	if err_170 != nil {
+		panic(fmt.Sprintf("ro open failed: %v", err_170))
 	}
 	defer db.Close(pool)
-	rows, err_164 := db.Query(pool, "SELECT name FROM users WHERE id = 1")
-	if err_164 != nil {
-		panic(fmt.Sprintf("query failed: %v", err_164))
+	rows, err_171 := db.Query(pool, "SELECT name FROM users WHERE id = 1")
+	if err_171 != nil {
+		panic(fmt.Sprintf("query failed: %v", err_171))
 	}
-	name, err_165 := db.ScanOne[string](rows)
-	if err_165 != nil {
-		panic(fmt.Sprintf("scan failed: %v", err_165))
+	name, err_172 := db.ScanOne[string](rows)
+	if err_172 != nil {
+		panic(fmt.Sprintf("scan failed: %v", err_172))
 	}
 	test.AssertEqual(t, name, "Alice")
 }
@@ -1636,9 +1686,9 @@ func TestOpenExisting_ReadRoundtrip(t *testing.T) {
 func TestOpenExisting_MissingFileFailsAndDoesNotCreate(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "missing", "ro.db")
-	pool, err_166 := sqlite.OpenExisting(dbPath)
-	if err_166 != nil {
-		test.AssertError(t, err_166)
+	pool, err_173 := sqlite.OpenExisting(dbPath)
+	if err_173 != nil {
+		test.AssertError(t, err_173)
 		return
 	}
 	_ = db.Close(pool)
@@ -1648,23 +1698,23 @@ func TestOpenExisting_MissingFileFailsAndDoesNotCreate(t *testing.T) {
 func TestOpenExisting_WriteFails(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "ro.db")
-	seed, err_167 := sqlite.Open(dbPath)
-	if err_167 != nil {
-		panic(fmt.Sprintf("seed open failed: %v", err_167))
+	seed, err_174 := sqlite.Open(dbPath)
+	if err_174 != nil {
+		panic(fmt.Sprintf("seed open failed: %v", err_174))
 	}
-	_, err_168 := db.Exec(seed, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-	if err_168 != nil {
-		panic(fmt.Sprintf("create failed: %v", err_168))
+	_, err_175 := db.Exec(seed, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+	if err_175 != nil {
+		panic(fmt.Sprintf("create failed: %v", err_175))
 	}
 	_ = db.Close(seed)
-	pool, err_169 := sqlite.OpenExisting(dbPath)
-	if err_169 != nil {
-		panic(fmt.Sprintf("ro open failed: %v", err_169))
+	pool, err_176 := sqlite.OpenExisting(dbPath)
+	if err_176 != nil {
+		panic(fmt.Sprintf("ro open failed: %v", err_176))
 	}
 	defer db.Close(pool)
-	_, err_170 := db.Exec(pool, "INSERT INTO users (name) VALUES ('Eve')")
-	if err_170 != nil {
-		test.AssertError(t, err_170)
+	_, err_177 := db.Exec(pool, "INSERT INTO users (name) VALUES ('Eve')")
+	if err_177 != nil {
+		test.AssertError(t, err_177)
 		return
 	}
 	t.Fatal("expected a write on a read-only pool to fail")

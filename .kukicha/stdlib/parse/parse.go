@@ -54,9 +54,11 @@ type Malformed[T any] struct {
 
 func (Malformed[T]) isParseResult(*T) {}
 
-// ValidateJSON parses a JSON string into a typed value, then runs validation if
-// the value satisfies validate.Validatable. A syntax error returns Malformed;
-// a parsed value (with any validation violations) returns Parsed.
+// ValidateJSON parses a JSON string into a typed value, then runs the value's
+// complete validation surface via validate.RunTagsDeep: generated tag checks,
+// a hand-written Validate when present, and the cascade into nested tagged
+// structs. A syntax error returns Malformed; a parsed value (with any
+// validation violations) returns Parsed.
 // Example: parse.ValidateJSON of User from body
 func ValidateJSON[T any](data string) ParseResult[T] {
 	target := *new(T)
@@ -64,11 +66,12 @@ func ValidateJSON[T any](data string) ParseResult[T] {
 	if err != nil {
 		return Malformed[T]{Error: err}
 	}
-	return Parsed[T]{Value: target, Violations: validate.RunIfValidatable(target)}
+	return Parsed[T]{Value: target, Violations: validate.RunTagsDeep(target)}
 }
 
-// Form parses url.Values into a typed struct, then runs validation if the
-// value satisfies validate.Validatable. Each exported field is set from the
+// Form parses url.Values into a typed struct, then runs the value's complete
+// validation surface via validate.RunTagsDeep (generated tag checks, a
+// hand-written Validate when present, and the nested cascade). Each exported field is set from the
 // form key resolved by formKey: the `form` tag, else the `json` tag's primary
 // name (the `as "..."` alias), else the Go field name (case-sensitive). Strings,
 // ints, uints, floats, bools, time.Duration ("5s"), and list of string fields
@@ -113,7 +116,7 @@ func Form[T any](values url.Values) ParseResult[T] {
 		}
 	}
 	parsed := elemPtr.Elem().Interface().(T)
-	errs = append(errs, validate.RunIfValidatable(parsed)...)
+	errs = append(errs, validate.RunTagsDeep(parsed)...)
 	return Parsed[T]{Value: parsed, Violations: errs}
 }
 
@@ -156,7 +159,7 @@ func Env[T any](prefix string) ParseResult[T] {
 		}
 	}
 	parsed := elemPtr.Elem().Interface().(T)
-	errs = append(errs, validate.RunIfValidatable(parsed)...)
+	errs = append(errs, validate.RunTagsDeep(parsed)...)
 	return Parsed[T]{Value: parsed, Violations: errs}
 }
 
@@ -307,7 +310,7 @@ func ValidateYAML[T any](data string) ParseResult[T] {
 	if err != nil {
 		return Malformed[T]{Error: err}
 	}
-	return Parsed[T]{Value: target, Violations: validate.RunIfValidatable(target)}
+	return Parsed[T]{Value: target, Violations: validate.RunTagsDeep(target)}
 }
 
 // YAML parses a YAML string into a typed value, returning (value, error). It is

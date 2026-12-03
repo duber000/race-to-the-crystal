@@ -4,6 +4,7 @@
 package validate_test
 
 import (
+	"kukicha.org/stdlib/test"
 	"kukicha.org/stdlib/validate"
 	"testing"
 )
@@ -175,4 +176,140 @@ func TestAccumulatesAllViolations(t *testing.T) {
 	if len(errs2) != 0 {
 		t.Fatalf("expected 0 violations, got %v", len(errs2))
 	}
+}
+
+// --- TestRunTagsDeepCycle (issue 525) ---
+// A reference cycle between tagged structs must terminate (pointer-identity
+// guard), reporting each node once per distinct position in the data.
+type CycleNode struct {
+	name string
+	Next *CycleNode
+}
+
+func (s CycleNode) Validate() []validate.FieldError {
+	var errs []validate.FieldError
+	if fe, bad := validate.CheckNonEmpty("name", s.name); bad {
+		errs = append(errs, fe)
+	}
+	return errs
+}
+
+func TestRunTagsDeepCycle(t *testing.T) {
+	a := CycleNode{name: "", Next: nil}
+	b := CycleNode{name: "", Next: &a}
+	a.Next = &b
+	errs := validate.RunTagsDeep(a)
+	test.AssertEqual(t, len(errs), 3)
+	test.AssertEqual(t, errs[0].Path, "name")
+	test.AssertEqual(t, errs[1].Path, "Next.name")
+	test.AssertEqual(t, errs[2].Path, "Next.Next.name")
+}
+
+// PlainTagless has no validate tags and no Validate method, so it
+// contributes nothing at any depth.
+type PlainTagless struct {
+	Name string
+	Age  int
+}
+
+func TestRunTagsDeepNoTags(t *testing.T) {
+	errs := validate.RunTagsDeep(PlainTagless{Name: "x", Age: 1})
+	test.AssertEqual(t, len(errs), 0)
+}
+
+// --- Dual-surface structs ---
+// A struct carrying both tag rules and a hand-written Validate: codegen
+// names the generated method ValidateTags, and the deep cascade must run
+// BOTH surfaces — the tag checks and the hand-written cross-field checks —
+// instead of the tag checks alone.
+type DualTagged struct {
+	Code string
+}
+
+func (s DualTagged) ValidateTags() []validate.FieldError {
+	var errs []validate.FieldError
+	if fe, bad := validate.CheckNonEmpty("Code", s.Code); bad {
+		errs = append(errs, fe)
+	}
+	return errs
+}
+
+func (d DualTagged) Validate() []validate.FieldError {
+	if len(d.Code) < 2 {
+		return []validate.FieldError{validate.FieldError{Path: "Code", Rule: validate.RuleOneOf, Message: "custom: too short"}}
+	}
+	return []validate.FieldError{}
+}
+
+func TestRunTagsDeepDualSurface(t *testing.T) {
+	good := DualTagged{Code: "abc"}
+	errs := validate.RunTagsDeep(good)
+	test.AssertEqual(t, len(errs), 0)
+	bad := DualTagged{Code: ""}
+	errs = validate.RunTagsDeep(bad)
+	test.AssertEqual(t, len(errs), 2)
+	messages := []string{}
+	for _, e := range errs {
+		messages = append(messages, e.Message)
+	}
+	test.AssertContains(t, messages, "value cannot be empty")
+	test.AssertContains(t, messages, "custom: too short")
+}
+
+// RunTags alone stays the tag-only opt-in: it runs the generated
+// ValidateTags and does not also invoke the hand-written Validate.
+func TestRunTagsDualSurfaceIsTagOnly(t *testing.T) {
+	bad := DualTagged{Code: ""}
+	errs := validate.RunTags(bad)
+	test.AssertEqual(t, len(errs), 1)
+	test.AssertEqual(t, errs[0].Message, "value cannot be empty")
+}
+
+// --- Map and nested-collection cascade ---
+type MapSolo struct {
+	code string
+}
+
+func (s MapSolo) Validate() []validate.FieldError {
+	var errs []validate.FieldError
+	if fe, bad := validate.CheckNonEmpty("code", s.code); bad {
+		errs = append(errs, fe)
+	}
+	return errs
+}
+
+type MapHolder struct {
+	Entries map[string]MapSolo `json:"entries"`
+}
+
+func TestRunTagsDeepMapOfStructs(t *testing.T) {
+	h := MapHolder{Entries: map[string]MapSolo{"x": MapSolo{code: ""}}}
+	errs := validate.RunTagsDeep(h)
+	test.AssertEqual(t, len(errs), 1)
+	test.AssertEqual(t, errs[0].Path, "entries[x].code")
+}
+
+type GridHolder struct {
+	Grid [][]MapSolo `json:"grid"`
+}
+
+func TestRunTagsDeepNestedSlices(t *testing.T) {
+	h := GridHolder{Grid: [][]MapSolo{[]MapSolo{MapSolo{code: "ok"}}, []MapSolo{MapSolo{code: ""}}}}
+	errs := validate.RunTagsDeep(h)
+	test.AssertEqual(t, len(errs), 1)
+	test.AssertEqual(t, errs[0].Path, "grid[1][0].code")
+}
+
+// --- tagOrGoName: an empty json primary name (`,omitempty`) falls back to
+// the Go field name, matching encoding/json. The field is an optional
+// reference so the omitempty option is meaningful there.
+type OmitHolder struct {
+	Inner *MapSolo `json:",omitempty"`
+}
+
+func TestRunTagsDeepEmptyJSONNameUsesGoName(t *testing.T) {
+	h := OmitHolder{Inner: &MapSolo{code: ""}}
+	errs := validate.RunTagsDeep(h)
+	test.AssertEqual(t, len(errs), 1)
+	test.AssertEqual(t, errs[0].Path, "Inner.code")
 }

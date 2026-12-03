@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"kukicha.org/stdlib/content"
 	ctxpkg "kukicha.org/stdlib/ctx"
+	"kukicha.org/stdlib/datetime"
 	httppkg "kukicha.org/stdlib/http"
 	"kukicha.org/stdlib/json"
 	strpkg "kukicha.org/stdlib/string"
@@ -893,8 +894,42 @@ func ToolWithContext[T any, R any](server *mcp.Server, name string, description 
 // deployments. Leave it false to keep stateful sessions and the legacy
 // initialize handshake, which server->client calls (Elicit / Progress /
 // ToolWithContext) require.
+// Set ServerOpts to override the http.Server timeouts; by default ServeHTTP
+// uses http.Serve's hardened defaults (WriteTimeout 10s), which truncate any
+// tool response that takes longer than 10s to produce and write. For
+// long-running tools or SSE streams, pass e.g.
+// http.DefaultServerOpts() |> http.WriteTimeout(5 * time.Minute).
+// KeepAlive tunes the periodic SSE comments sent on an idle POST response
+// stream so proxies do not drop slow tool calls or subscription streams:
+// zero keeps the SDK default (30s), a positive value sets the interval, and
+// a negative value disables the comments entirely.
+// PropagateRequestCancellation ties each in-flight tool handler to its
+// request's context: a client that disconnects mid-call cancels the handler,
+// so an abandoned slow call does not keep running server-side.
 type HTTPOptions struct {
-	Stateless bool
+	Stateless                    bool
+	ServerOpts                   *httppkg.ServerOpts
+	KeepAlive                    datetime.Duration
+	PropagateRequestCancellation bool
+}
+
+// HTTPHandler builds the streamable HTTP transport as a plain http.Handler
+// for mounting behind your own middleware, auth gate, or mux — the building
+// block ServeHTTP uses internally. Stateless by default. The handler itself
+// performs no authentication: gate it (bearer token, mTLS, network ACL) or
+// anything that can reach it can invoke every registered tool.
+// Example: mux.Handle("/mcp", bearerGate(mcp.HTTPHandler(server, empty)))
+// Example (tuned keep-alive): mcp.HTTPHandler(server, {KeepAlive: 15 * time.Second})
+func HTTPHandler(server *mcp.Server, opts *HTTPOptions) http.Handler {
+	o := mcp.StreamableHTTPOptions{}
+	if opts != nil {
+		o.Stateless = opts.Stateless
+		o.StreamKeepAlive = opts.KeepAlive
+		o.PropagateRequestCancellation = opts.PropagateRequestCancellation
+	} else {
+		o.Stateless = true
+	}
+	return mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server { return server }, &o)
 }
 
 // ServeHTTP runs the server over a streamable HTTP transport at the given
@@ -904,18 +939,15 @@ type HTTPOptions struct {
 // callbacks like Elicit / Progress / CreateMessage). BEWARE: no
 // authentication, no TLS — any client that
 // can reach the port can invoke every registered tool. For production
-// deployments wrap the handler with your own middleware/TLS, or use the
-// http.Handler directly via the mcp.NewStreamableHTTPHandler pattern.
+// deployments mount mcp.HTTPHandler behind your own middleware instead.
 // Example: server |> mcp.ServeHTTP(":8080") onerr panic "{error}"
 // Example (stateful): server |> mcp.ServeHTTP(":8080", {Stateless: false}) onerr panic "{error}"
+// Example (long tool calls): mcp.ServeHTTP(server, ":8080", {ServerOpts: http.DefaultServerOpts() |> http.WriteTimeout(0)}) onerr panic "{error}"
 func ServeHTTP(server *mcp.Server, addr string, opts *HTTPOptions) error {
-	o := mcp.StreamableHTTPOptions{}
-	if opts != nil {
-		o.Stateless = opts.Stateless
-	} else {
-		o.Stateless = true
+	handler := HTTPHandler(server, opts)
+	if opts != nil && opts.ServerOpts != nil {
+		return httppkg.ServeWith(addr, handler, *opts.ServerOpts)
 	}
-	handler := mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server { return server }, &o)
 	return httppkg.Serve(addr, handler)
 }
 

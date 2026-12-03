@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	httppkg "kukicha.org/stdlib/http"
 	"kukicha.org/stdlib/json"
 	"kukicha.org/stdlib/jsonschema"
 	mcppkg "kukicha.org/stdlib/mcp"
 	"kukicha.org/stdlib/test"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Test TextResult and ErrorResult shapes
@@ -366,4 +369,111 @@ func TestZeroValueHandlesReturnError(t *testing.T) {
 	check("ListPrompts", err)
 	_, err = mcppkg.GetPrompt(bg, session, "p", map[string]string{})
 	check("GetPrompt", err)
+}
+
+// freePort reserves then releases a loopback port so ServeHTTP can bind it.
+func freePort(t *testing.T) string {
+	l, lerr := net.Listen("tcp", "127.0.0.1:0")
+	if lerr != nil {
+		t.Fatalf("listen: %v", lerr)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	return addr
+}
+
+func waitForServer(t *testing.T, addr string) {
+	for range []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199} {
+		c, derr := net.DialTimeout("tcp", addr, 50*time.Millisecond)
+		if derr == nil {
+			_ = c.Close()
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("server at %v never came up", addr)
+}
+
+// startSlowServer serves one tool that sleeps 400ms before responding, with
+// the given HTTPOptions, and returns the address it listens on.
+func startSlowServer(t *testing.T, name string, opts *mcppkg.HTTPOptions) string {
+	addr := freePort(t)
+	server := mcppkg.New(name, "1.0")
+	schema := jsonschema.Schema([]jsonschema.Property{jsonschema.Prop("text", jsonschema.KindString, "Text input")})
+	slowFn := func(args map[string]any) (any, error) {
+		time.Sleep(400 * time.Millisecond)
+		return "slow-ok", nil
+	}
+	mcppkg.ToolWithOpts[mcppkg.JSONObject](server, "slow", "slow tool", schema, mcppkg.ToolOpts{}, slowFn)
+	go mcppkg.ServeHTTP(server, addr, opts)
+	waitForServer(t, addr)
+	return addr
+}
+
+func TestServeHTTPServerOptsWriteTimeout(t *testing.T) {
+	ctx := context.Background()
+	addr1 := startSlowServer(t, "default-opts", nil)
+	s1, err_12 := mcppkg.Connect(ctx, "http://"+addr1)
+	if err_12 != nil {
+		t.Fatalf("connect: %v", err_12)
+		return
+	}
+	result, err1 := mcppkg.CallTool(ctx, s1, "slow", map[string]any{})
+	test.AssertNoError(t, err1)
+	test.AssertEqual(t, result.Text, "slow-ok")
+	_ = mcppkg.Close(s1)
+	opts := httppkg.WriteTimeout(httppkg.DefaultServerOpts(), 50*time.Millisecond)
+	addr2 := startSlowServer(t, "short-write-timeout", &mcppkg.HTTPOptions{ServerOpts: &opts})
+	s2, err_13 := mcppkg.Connect(ctx, "http://"+addr2)
+	if err_13 != nil {
+		t.Fatalf("connect: %v", err_13)
+		return
+	}
+	_, err2 := mcppkg.CallTool(ctx, s2, "slow", map[string]any{})
+	test.AssertError(t, err2)
+	_ = mcppkg.Close(s2)
+}
+
+// startHandlerServer builds a server with one echo tool and serves
+// mcp.HTTPHandler's handler directly at addr (the mounting a caller would do
+// behind their own mux or auth gate).
+func startHandlerServer(t *testing.T, name string, opts *mcppkg.HTTPOptions) string {
+	addr := freePort(t)
+	server := mcppkg.New(name, "1.0")
+	schema := jsonschema.Schema([]jsonschema.Property{jsonschema.Prop("text", jsonschema.KindString, "Text input")})
+	echoFn := func(args map[string]any) (any, error) {
+		return mcppkg.TextResult(args["text"].(string)), nil
+	}
+	mcppkg.ToolWithOpts[mcppkg.JSONObject](server, "echo", "echo tool", schema, mcppkg.ToolOpts{}, echoFn)
+	go httppkg.Serve(addr, mcppkg.HTTPHandler(server, opts))
+	waitForServer(t, addr)
+	return addr
+}
+
+func TestHTTPHandlerServesTools(t *testing.T) {
+	ctx := context.Background()
+	addr := startHandlerServer(t, "handler-mount", nil)
+	s, err_14 := mcppkg.Connect(ctx, "http://"+addr)
+	if err_14 != nil {
+		t.Fatalf("connect: %v", err_14)
+		return
+	}
+	result, err := mcppkg.CallTool(ctx, s, "echo", map[string]any{"text": "via-handler"})
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, result.Text, "via-handler")
+	_ = mcppkg.Close(s)
+}
+
+func TestHTTPHandlerOptionsPassthrough(t *testing.T) {
+	ctx := context.Background()
+	addr := startHandlerServer(t, "handler-options", &mcppkg.HTTPOptions{KeepAlive: -1 * time.Second, PropagateRequestCancellation: true})
+	s, err_15 := mcppkg.Connect(ctx, "http://"+addr)
+	if err_15 != nil {
+		t.Fatalf("connect: %v", err_15)
+		return
+	}
+	result, err := mcppkg.CallTool(ctx, s, "echo", map[string]any{"text": "still-ok"})
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, result.Text, "still-ok")
+	_ = mcppkg.Close(s)
 }
