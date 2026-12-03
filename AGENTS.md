@@ -4,9 +4,9 @@ title: AGENTS.md — race-to-the-crystal repository guide
 description: Architecture, commands, conventions, and vendored stdlib notes for agents working in race-to-the-crystal.
 tags: [agents, conventions, kukicha, ebitengine, game, webgl2, websocket, events]
 generated: { by: antigravity/gemini-3.8-flash, at: 2026-09-26T12:55:00-04:00 }
-updated: { by: goose, at: 2026-11-25T13:10:00-05:00 }
+updated: { by: mistral/vibe, at: 2026-12-03T02:45:47Z }
 verified:
-stale_after: 2027-02-08T00:00:00Z
+stale_after: 2027-03-08T00:00:00Z
 status: stable
 sources:
   - id: repo-tree
@@ -439,15 +439,6 @@ was modernized 2026-11-10. Rules of the road for future web-UI work:
   `WEB_PORT=8001 GAME_SERVER_URL=http://localhost:8081 ./web_server/web_server`,
   then browse :8001. Pointing the tab at another port fails with
   "Connection failed" and no network-level error worth reading.
-
-#### Check caveats
-
-- **Check errors cascade to the importer, not the culprit.** An `undefined
-  type X in package gamepkg` reported against `client/ai/` or `learn/` (both
-  import `race-to-the-crystal/game` as `gamepkg`) usually means a syntax
-  error in `game/` itself — one broken `.kuki` file hides every symbol the
-  petiole exports, and importers only see the missing type. Fix `game/`
-  first (`kukicha check ./game`), then re-run and the importers clear.
 
 #### Kukicha language traps
 The full language reference is the `kukicha` skill (`.agents/skills/kukicha/`,
