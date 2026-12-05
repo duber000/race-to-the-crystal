@@ -1,7 +1,9 @@
 petiole learn
 
 import "race-to-the-crystal/game" as gamepkg
+import "race-to-the-crystal/shared/constants" as constants
 import "race-to-the-crystal/shared/types" as types
+import "stdlib/math"
 import "stdlib/test"
 import "testing"
 
@@ -41,3 +43,74 @@ func TestLearnerMemo(t: reference testing.T)
     api.Memo("key", "value")
     test.AssertEqual(t, api.Recall("key"), "value")
     test.AssertEqual(t, api.Recall("missing"), "")
+
+# The accessors the course tells learners to use instead of hardcoded
+# coordinates must agree with the board's own placement rules.
+func TestLearnerObjectivePositionsMatchBoard(t: reference testing.T)
+    gs := gamepkg.CreateGame(2)
+    api := NewLearnerAPI(reference of gs, types.PlayerID("player_0"))
+
+    crystal := api.CrystalPosition()
+    test.AssertEqual(t, crystal.X, constants.BOARD_WIDTH / 2)
+    test.AssertEqual(t, crystal.Y, constants.BOARD_HEIGHT / 2)
+
+    qx := constants.BOARD_WIDTH / 4
+    qy := constants.BOARD_HEIGHT / 4
+    mx := constants.BOARD_WIDTH / 2
+    my := constants.BOARD_HEIGHT / 2
+    expected := list of types.Position{
+        types.Pos(qx, qy),
+        types.Pos(mx + qx, qy),
+        types.Pos(qx, my + qy),
+        types.Pos(mx + qx, my + qy),
+    }
+    gens := api.GeneratorPositions()
+    test.AssertEqual(t, len(gens), constants.GENERATOR_COUNT)
+    for i, want in expected
+        test.AssertEqual(t, gens[i].X, want.X)
+        test.AssertEqual(t, gens[i].Y, want.Y)
+
+# One march step, the way the course teaches it: among every legal move the
+# game offers, take the destination nearest api.CrystalPosition(). Returns
+# true once a token has stepped onto the crystal.
+func MarchStep(api: reference LearnerAPI) bool
+    crystal := api.CrystalPosition()
+    bestDist := -1
+    bestToken := -1
+    bestX := -1
+    bestY := -1
+    for a in api.Actions()
+        switch a as v
+            when gamepkg.MoveAction
+                for dest in v.ValidDestinations
+                    d := math.AbsInt(dest[0] - crystal.X) + math.AbsInt(dest[1] - crystal.Y)
+                    if bestDist < 0 or d < bestDist
+                        bestDist = d
+                        bestToken = v.TokenID as int
+                        bestX = dest[0]
+                        bestY = dest[1]
+            default
+                continue
+    if bestToken < 0
+        return false
+    api.Move(bestToken, bestX, bestY)
+    return bestDist equals 0
+
+# The course's core pattern must actually reach the crystal on the real board.
+# An earlier course hardcoded (12,12) from a 24x24 board; when the board became
+# 18x18 every MarchBot stopped six cells short and nothing failed. This is the
+# guard: read the objective from the API, march, and arrive.
+func TestMarchPatternReachesCrystal(t: reference testing.T)
+    reached := false
+    sim := NewSimulation(NewConfig())
+    sim.Run((api: reference LearnerAPI) =>
+        if reached
+            return
+        if MarchStep(api)
+            reached = true
+            return
+        # Nothing could move: every token is blocked or gone. Deploy.
+        if api.Reserve()[10] > 0
+            api.Place(10, 2, 2)
+    )
+    test.AssertTrue(t, reached)

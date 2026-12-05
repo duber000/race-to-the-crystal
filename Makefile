@@ -56,7 +56,7 @@ web-server-run: ## Build and run the web server
 learn: ## List learner example scripts
 	@ls learn/examples/
 
-learn-run: ## Run a learner example (usage: make learn-run NAME=02-formation)
+learn-run: ## Run a learner example (usage: make learn-run NAME=01-hello)
 	kukicha run ./learn/examples/$(NAME)/
 
 learn-check: ## Type-check the learn package and every learner example

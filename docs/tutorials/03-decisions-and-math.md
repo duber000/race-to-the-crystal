@@ -1,6 +1,6 @@
 # Chapter 3: Decisions and Math
 
-**Example: `learn/examples/05-decisions/`**
+**Example: `learn/examples/03-decisions/`**
 
 A strategy is a decision function: look at the world, compute something,
 act. This chapter is the "compute" part.
@@ -21,22 +21,34 @@ Manhattan distance (the board has no diagonals for distance purposes) is
 
 ## Positions
 
-`api.TokenPosition(id)` tells you where a token stands. It returns a
+`api.TokenPosition(id)` tells you where a token stands, and
+`api.CrystalPosition()` tells you where it is going. Both return a
 `Position` with fields `.X` and `.Y`:
 
 ```kukicha
+crystal := api.CrystalPosition()
 mine := api.MyTokens()
 tid := mine[0]
 pos := api.TokenPosition(tid)
-dist := Distance(pos.X, 12) + Distance(pos.Y, 12)
+dist := Distance(pos.X, crystal.X) + Distance(pos.Y, crystal.Y)
 api.Say("token {tid} is {dist} steps from the crystal")
 ```
+
+**Ask the board, don't memorize it.** You could type `9, 9` for the
+crystal and `4, 4` for the first generator — that is where they are on
+today's 18x18 board. But the board is generated when the game is
+created, and the accessors are the source of truth:
+`api.CrystalPosition()` for the crystal, `api.GeneratorPositions()` for
+the four generators. This course once hardcoded (12,12) from an older
+24x24 board; when the board shrank, every example still compiled and
+ran, and every bot stopped six cells short of the crystal. Nothing
+failed — they just never arrived.
 
 ## If / else if / else
 
 ```kukicha
 if dist > 3
-    _ = api.Move(tid, pos.X + 1, pos.Y)
+    api.Move(tid, pos.X + 1, pos.Y)
 else if dist equals 0
     api.Say("on the crystal — holding position")
 else

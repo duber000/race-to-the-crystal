@@ -7,7 +7,8 @@ you script a Race to the Crystal game with Kukicha.
 
 **You need:** a working Kukicha toolchain and this repo. Nothing else —
 no server, no browser, no setup. The simulation runs the whole game
-in-process.
+in-process: your `PlayTurn` function drives the *real* game engine, and
+the other seats are played by the game's own AI strategies.
 
 ## How it works
 
@@ -22,8 +23,8 @@ import "race-to-the-crystal/learn" as learn
 
 func PlayTurn(api: reference learn.LearnerAPI)
     api.Say("my turn!")
-    _ = api.Place(10, 2, 2)
-    _ = api.Done()
+    api.Place(10, 2, 2)
+    api.Done()
 
 func main()
     sim := learn.NewSimulation(learn.NewConfig())
@@ -43,12 +44,23 @@ tokens for +10 per turn and hold generators for +5 per turn (Reactor
 +10). Every turn is two phases: MOVEMENT (move or deploy) then ACTION
 (attack or end). The simulation ends your turn for you when `PlayTurn` returns.
 
-**Two details that will save you time:**
+**Three details that will save you time:**
 
 - You may only take *one* action per phase — after a `Place` or `Move`
   the phase becomes ACTION, so you cannot place three tokens in one turn.
 - Your starting three tokens are auto-deployed at (0,0), (1,0), (2,0) —
   the rest wait in your reserve.
+- **Ask the board, don't memorize it.** The crystal sits at
+  `api.CrystalPosition()` and the generators at `api.GeneratorPositions()`.
+  The board is generated when the game is created; a coordinate typed
+  from memory is a bug waiting for the next board change. (This course
+  once hardcoded (12,12) from an older 24x24 board, and every "MarchBot"
+  silently stopped six cells short of the crystal when the board became
+  18x18 — nothing failed, the bots just never arrived.)
+
+One thing about `api.Board()`: the `*` marks the deployment corner of
+*every* seat, including the two empty seats in a two-player game. Your
+corner is the one your tokens start in — top-left for player 0.
 
 ## Where this fits in the learning path
 
@@ -75,18 +87,21 @@ web-app, data-scripting) covers the CLI/scripting side of the language.
 
 ## Course map
 
+Chapter *N* lives in example `NN-…` — the numbers match.
+
 | Ch | Topic | Example |
 |----|-------|---------|
 | 1 | Your first program | `01-hello` |
-| 2 | Variables and types | `04-variables` |
-| 3 | Decisions and math | `05-decisions` |
-| 4 | Loops | `06-loops` |
-| 5 | Functions | `07-functions` |
-| 6 | Lists and maps | `08-collections` |
-| 7 | Types and methods | `09-strategist` |
-| 8 | Reading the game: the action list | `03-first-strategy` |
-| 9 | The strategy ladder | `10-strategy-ladder` |
-| 10 | Going live (REST) | [10-going-live.md](10-going-live.md) |
+| 2 | Variables and types | `02-variables` |
+| 3 | Decisions and math | `03-decisions` |
+| 4 | Loops | `04-loops` |
+| 5 | Functions | `05-functions` |
+| 6 | Lists and maps | `06-collections` |
+| 7 | Types and methods | `07-strategist` |
+| 8 | Reading the game: the action list | `08-first-strategy` |
+| 9 | The strategy ladder | `09-strategy-ladder` |
+| 10 | Going live (REST) | none — needs a running server; see [10-going-live.md](10-going-live.md) |
+| — | Bonus: formations, structured results, memo | `bonus-formation` (after chapter 7) |
 
 ## The LearnerAPI cheat sheet
 
@@ -96,6 +111,8 @@ web-app, data-scripting) covers the CLI/scripting side of the language.
 | `api.Board()` | ASCII map of the 18x18 grid |
 | `api.Observe()` | full situation report |
 | `api.Victory()` | victory conditions + crystal progress |
+| `api.CrystalPosition()` | the crystal's cell (a `Position` with `.X` / `.Y`) |
+| `api.GeneratorPositions()` | the four generator cells, G1 to G4 |
 | `api.Reserve()` | map of health -> tokens remaining |
 | `api.Tokens()` / `api.MyTokens()` | description / list of your token ids |
 | `api.TokenPosition(id)` | where one of your tokens is |
@@ -106,6 +123,11 @@ web-app, data-scripting) covers the CLI/scripting side of the language.
 | `api.Done()` | end your turn (optional — the simulation does it) |
 | `api.Memo(k, v)` / `api.Recall(k)` | remember a value between turns |
 | `api.TurnNumber()` / `api.MyTurn()` / `api.Phase()` | game info |
+
+Every action call returns an `ActionResult` with `.Success` and a
+human-readable `.Message`; call it as a bare statement when you don't
+need the result, or capture it (`result := api.Place(10, 2, 2)`) when
+you do.
 
 For the full language, see the Kukicha `SKILL.md` and `cookbook.md`.
 Every diagnostic the compiler throws has an explanation:

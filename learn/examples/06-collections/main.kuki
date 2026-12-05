@@ -1,9 +1,9 @@
 petiole main
 
-# 08-collections: lists and maps — your tokens as a list, the reserve
+# 06-collections: lists and maps — your tokens as a list, the reserve
 # as a map.
 #
-# Run it with:  kukicha run learn/examples/08-collections/
+# Run it with:  kukicha run learn/examples/06-collections/
 #
 # New ideas: list of int from MyTokens(), iterating a map's keys and
 # values (for hv, count in reserve), len().
@@ -30,9 +30,10 @@ func PlayTurn(api: reference learn.LearnerAPI)
     if strongest > 0 and len(mine) < 5
         api.Place(strongest, 2, 2)
 
+    crystal := api.CrystalPosition()
     for tid in mine
         pos := api.TokenPosition(tid)
-        if pos.X < 12
+        if pos.X < crystal.X
             api.Move(tid, pos.X + 1, pos.Y)
 
     api.Done()

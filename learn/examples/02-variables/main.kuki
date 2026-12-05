@@ -1,8 +1,8 @@
 petiole main
 
-# 04-variables: declare and use variables — ints, bools, strings, maps.
+# 02-variables: declare and use variables — ints, bools, strings, maps.
 #
-# Run it with:  kukicha run learn/examples/04-variables/
+# Run it with:  kukicha run learn/examples/02-variables/
 #
 # New ideas: := declares a variable, Reserve() returns a map of health
 # values to remaining counts, and Say interpolates values into strings.

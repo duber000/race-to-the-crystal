@@ -1,11 +1,12 @@
 petiole main
 
-# 06-loops: for i from and for item in.
+# 04-loops: for i from and for item in.
 #
-# Run it with:  kukicha run learn/examples/06-loops/
+# Run it with:  kukicha run learn/examples/04-loops/
 #
 # New ideas: counting loops (for x from 0 to 3), iterating a collection
-# (for tid in api.MyTokens()), and break to stop a loop early.
+# (for tid in api.MyTokens()), and break to stop a loop early. The march
+# aims at api.CrystalPosition() so it survives a change of board.
 
 import "race-to-the-crystal/learn" as learn
 
@@ -20,18 +21,19 @@ func DeployIfRoom(api: reference learn.LearnerAPI)
             break
 
 func MarchAll(api: reference learn.LearnerAPI)
+    crystal := api.CrystalPosition()
     moved := 0
     for tid in api.MyTokens()
         pos := api.TokenPosition(tid)
         dx := 0
         dy := 0
-        if pos.X < 12
+        if pos.X < crystal.X
             dx = 1
-        else if pos.X > 12
+        else if pos.X > crystal.X
             dx = -1
-        if pos.Y < 12
+        if pos.Y < crystal.Y
             dy = 1
-        else if pos.Y > 12
+        else if pos.Y > crystal.Y
             dy = -1
         if dx isnt 0 or dy isnt 0
             api.Move(tid, pos.X + dx, pos.Y + dy)

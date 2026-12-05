@@ -1,11 +1,12 @@
 petiole main
 
-# 05-decisions: if / else if with math and comparisons.
+# 03-decisions: if / else if with math and comparisons.
 #
-# Run it with:  kukicha run learn/examples/05-decisions/
+# Run it with:  kukicha run learn/examples/03-decisions/
 #
 # New ideas: math.AbsInt, a small Distance helper, and deciding between
-# marching and holding based on distance to the crystal (12,12).
+# marching and holding based on distance to the crystal. The crystal's cell
+# comes from api.CrystalPosition() — never hardcode a board coordinate.
 
 import "race-to-the-crystal/learn" as learn
 import "stdlib/math"
@@ -22,10 +23,11 @@ func PlayTurn(api: reference learn.LearnerAPI)
         api.Done()
         return
 
+    crystal := api.CrystalPosition()
     tid := mine[0]
     pos := api.TokenPosition(tid)
-    dist := Distance(pos.X, 12) + Distance(pos.Y, 12)
-    api.Say("token {tid} is {dist} steps from the crystal")
+    dist := Distance(pos.X, crystal.X) + Distance(pos.Y, crystal.Y)
+    api.Say("token {tid} is {dist} steps from the crystal ({crystal.X},{crystal.Y})")
 
     if dist > 3
         api.Move(tid, pos.X + 1, pos.Y)

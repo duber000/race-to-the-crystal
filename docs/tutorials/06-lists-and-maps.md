@@ -1,6 +1,6 @@
 # Chapter 6: Lists and Maps
 
-**Example: `learn/examples/08-collections/`**
+**Example: `learn/examples/06-collections/`**
 
 Your token army is a list; your reserve is a map. Collections are the
 heart of any real strategy.
@@ -42,16 +42,18 @@ func StrongestReserve(reserve: map of int to int) int
 
 ```kukicha
 if strongest > 0 and len(mine) < 5
-    _ = api.Place(strongest, 2, 2)
+    api.Place(strongest, 2, 2)
 
+crystal := api.CrystalPosition()
 for tid in mine
     pos := api.TokenPosition(tid)
-    if pos.X < 12
-        _ = api.Move(tid, pos.X + 1, pos.Y)
+    if pos.X < crystal.X
+        api.Move(tid, pos.X + 1, pos.Y)
 ```
 
 The strategy: keep the army at five tokens (deploying the strongest
-reserve), and keep everyone advancing on the crystal's column.
+reserve), and keep everyone advancing on the crystal's column — read
+from `api.CrystalPosition()`, not typed from memory (chapter 3).
 
 ## Your turn
 

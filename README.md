@@ -169,7 +169,7 @@ race-to-the-crystal/
 ├── game/          # Core game logic + *_test.kuki unit tests (no rendering deps)
 │   └── game_events.kuki  # The game event vocabulary (see below)
 ├── learn/         # Learn-to-program package: LearnerAPI + in-process simulation
-│   └── examples/  # Runnable learner scripts (01-hello … 10-strategy-ladder)
+│   └── examples/  # Runnable learner scripts (chapter N = example NN; bonus-formation)
 ├── client/        # Desktop client (Kukicha + Ebitengine) and the AI client
 ├── server/        # Game server (HTTP/WebSocket + REST, JWT auth)
 ├── web_server/    # Web client host (web frontend + reverse proxy)

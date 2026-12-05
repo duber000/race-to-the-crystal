@@ -17,8 +17,8 @@ petiole learn
 #
 #   func PlayTurn(api: reference learn.LearnerAPI)
 #       api.Say("my turn!")
-#       _ := api.Place(8, 0, 0)
-#       _ := api.Done()
+#       api.Place(8, 2, 2)
+#       api.Done()
 #
 #   func main()
 #       sim := learn.NewSimulation(learn.NewConfig())
@@ -110,6 +110,20 @@ func GameOver on api: reference LearnerAPI bool
 # kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
 func Actions on api: reference LearnerAPI list of gamepkg.ActionResponse
     return api.api.Actions()
+
+# CrystalPosition returns the board position of the crystal — the cell you
+# must hold to bank charge. Read it instead of hardcoding coordinates: the
+# course once hardcoded (12,12) from a 24x24 board, and every "MarchBot"
+# silently stopped short when the board became 18x18.
+# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+func CrystalPosition on api: reference LearnerAPI types.Position
+    return api.game.CrystalPosition()
+
+# GeneratorPositions returns the four generator cells in G1..G4 order — the
+# 1,2,3,4 on api.Board(). Holding one banks extra charge each turn.
+# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+func GeneratorPositions on api: reference LearnerAPI list of types.Position
+    return api.game.GeneratorPositions()
 
 # TokenPosition returns the board position of one of your tokens.
 # Returns (-1, -1) if the token does not exist.

@@ -1,6 +1,6 @@
 # Chapter 8: Reading the Game — the Action List
 
-**Example: `learn/examples/03-first-strategy/`**
+**Example: `learn/examples/08-first-strategy/`**
 
 So far you've been guessing what moves are legal. The game will simply
 *tell you*: `api.Actions()` returns the typed list of everything you
@@ -30,7 +30,7 @@ func DoAttack(api: reference learn.LearnerAPI, actions: list of gamepkg.ActionRe
     for a in actions
         switch a as v
             when gamepkg.AttackAction
-                _ = api.Attack(v.AttackerID as int, v.DefenderID as int)
+                api.Attack(v.AttackerID as int, v.DefenderID as int)
                 return true
             default
                 continue

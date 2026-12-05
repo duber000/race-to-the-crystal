@@ -1,6 +1,6 @@
 # Chapter 5: Functions
 
-**Example: `learn/examples/07-functions/`**
+**Example: `learn/examples/05-functions/`**
 
 Your `PlayTurn` will outgrow a single block quickly. Functions are how
 you keep it readable — one idea per function, composed in `PlayTurn`.
@@ -12,7 +12,7 @@ func StepTowardCrystal(api: reference learn.LearnerAPI, tid: int) bool
     ...
     if dx equals 0 and dy equals 0
         return false
-    _ = api.Move(tid, pos.X + dx, pos.Y + dy)
+    api.Move(tid, pos.X + dx, pos.Y + dy)
     return true
 
 func DeployOne(api: reference learn.LearnerAPI) bool
@@ -28,7 +28,10 @@ func DeployOne(api: reference learn.LearnerAPI) bool
 
 - Parameters are `name: Type`. The LearnerAPI is passed by reference
   (`reference` prefix) because your actions mutate the game.
-- `-> Type` after the parameter list declares the return type.
+- The type after the parameter list is the return type:
+  `func StepTowardCrystal(...) bool` returns a `bool`, and
+  `func NewStrategist() Strategist` (chapter 7) returns a `Strategist`.
+  There is no arrow — `->` is a syntax error in Kukicha.
 - A function returns with `return value`.
 
 ## Composition
@@ -46,7 +49,7 @@ func PlayTurn(api: reference learn.LearnerAPI)
             moved = moved + 1
     api.Say("moved {moved} token(s) toward the crystal")
 
-    _ = api.Done()
+    api.Done()
 ```
 
 The strategy reads top to bottom: deploy if possible, march everyone,

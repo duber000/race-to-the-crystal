@@ -15,8 +15,8 @@ import "race-to-the-crystal/learn" as learn   # 2. imports
 
 func PlayTurn(api: reference learn.LearnerAPI)  # 3. your turn function
     api.Say("--- my turn ---")
-    _ = api.Place(10, 2, 2)
-    _ = api.Done()
+    api.Place(10, 2, 2)
+    api.Done()
 
 func main()                           # 4. entry point
     sim := learn.NewSimulation(learn.NewConfig())
@@ -55,11 +55,15 @@ fails says exactly why.
 
 ## Two things to notice
 
-1. **The game talks back.** `Place` returns an `ActionResult` with a
-   human-readable `Message`. The simulation prints it automatically.
+1. **The game talks back.** Every action returns an `ActionResult` with
+   a human-readable `Message`. The simulation prints it automatically.
    Treat these messages as your debugging window.
-2. **`_ =`** is the blank assignment. `Place` returns a value you don't
-   need yet — `_ =` says "I know there's a result, I'm ignoring it."
+2. **Ignoring a result.** `Place` returns a value you don't need yet, so
+   the example calls it as a bare statement. (Go's `_ = f()` habit is
+   flagged by the compiler as `go-blank-discard` — don't reach for it.)
+   When you *do* need the result, capture it: `result := api.Place(10, 2, 2)`
+   gives you `result.Success` and `result.Message`. Chapter 2 does exactly
+   that.
 
 ## Your turn
 

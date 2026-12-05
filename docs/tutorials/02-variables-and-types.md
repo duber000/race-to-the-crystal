@@ -1,6 +1,6 @@
 # Chapter 2: Variables and Types
 
-**Example: `learn/examples/04-variables/`**
+**Example: `learn/examples/02-variables/`**
 
 Kukicha is statically typed, but you rarely write types: `:=` declares a
 variable and infers its type.
@@ -26,6 +26,7 @@ values to remaining counts:
 ```kukicha
 reserve := api.Reserve()
 has_10 := reserve[10] > 0
+has_4 := reserve[4] > 0
 ```
 
 The full type is `map of int to int`, but you will almost never write
@@ -45,11 +46,24 @@ Kukicha spells boolean logic in English:
 
 ```kukicha
 if has_10
-    _ = api.Place(10, 2, 2)
+    api.Place(10, 2, 2)
 else if has_4
-    _ = api.Place(4, 2, 2)
+    api.Place(4, 2, 2)
 else
     api.Say("reserve is empty")
+```
+
+## Using a result
+
+The example captures what `Place` returns and branches on it — the
+first place a variable holds something the *game* decided:
+
+```kukicha
+result := api.Place(10, 2, 2)
+if result.Success
+    api.Say("placed a 10hp token")
+else
+    api.Say("could not place: {result.Message}")
 ```
 
 ## Your turn

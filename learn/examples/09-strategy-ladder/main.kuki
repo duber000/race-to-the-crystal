@@ -1,10 +1,10 @@
 petiole main
 
-# 10-strategy-ladder: the final rung — pick the best attack from the
+# 09-strategy-ladder: the final rung — pick the best attack from the
 # game's own action list (kill first, then highest damage), march
 # otherwise.
 #
-# Run it with:  kukicha run learn/examples/10-strategy-ladder/
+# Run it with:  kukicha run learn/examples/09-strategy-ladder/
 #
 # New ideas: switching over the typed actions api.Actions() returns
 # (AttackAction, MoveAction, DeployAction, EndTurnAction) and combining
@@ -36,15 +36,16 @@ func BestAttack(api: reference learn.LearnerAPI, actions: list of gamepkg.Action
 
 func StepOne(api: reference learn.LearnerAPI, tid: int) bool
     var pos: types.Position = api.TokenPosition(tid)
+    crystal := api.CrystalPosition()
     dx := 0
     dy := 0
-    if pos.X < 12
+    if pos.X < crystal.X
         dx = 1
-    else if pos.X > 12
+    else if pos.X > crystal.X
         dx = -1
-    if pos.Y < 12
+    if pos.Y < crystal.Y
         dy = 1
-    else if pos.Y > 12
+    else if pos.Y > crystal.Y
         dy = -1
     if dx equals 0 and dy equals 0
         return false

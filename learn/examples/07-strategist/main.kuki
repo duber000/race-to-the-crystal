@@ -1,13 +1,13 @@
 petiole main
 
-# 09-strategist: give your strategy a type with methods.
+# 07-strategist: give your strategy a type with methods.
 #
-# Run it with:  kukicha run learn/examples/09-strategist/
+# Run it with:  kukicha run learn/examples/07-strategist/
 #
 # New ideas: type declarations (your own data structure), methods
-# (func X on s: reference Strategist), and reconstructing your object
-# from the memo each turn — the game world forgets your objects between
-# turns, so rebuild them from remembered state.
+# (func X on s: reference Strategist), and rebuilding your object from the
+# memo each turn — the game world forgets your objects between turns, so
+# reconstruct them, restoring only the fields that change.
 
 import "race-to-the-crystal/learn" as learn
 import "stdlib/parse"
@@ -18,8 +18,11 @@ type Strategist
     targetY: int
     moveCount: int
 
-func NewStrategist() Strategist
-    return Strategist{name: "MarchBot", targetX: 12, targetY: 12, moveCount: 0}
+# The constructor takes the api so the target is the real crystal cell,
+# not a coordinate copied from a tutorial.
+func NewStrategist(api: reference learn.LearnerAPI) Strategist
+    crystal := api.CrystalPosition()
+    return Strategist{name: "MarchBot", targetX: crystal.X, targetY: crystal.Y, moveCount: 0}
 
 func Describe on s: reference Strategist string
     return "{s.name} (heading to {s.targetX},{s.targetY}; {s.moveCount} moves made)"
@@ -37,14 +40,18 @@ func Step on s: reference Strategist(api: reference learn.LearnerAPI, tid: int)
     else if pos.Y > s.targetY
         dy = -1
     if dx isnt 0 or dy isnt 0
-        api.Move(tid, pos.X + dx, pos.Y + dy)
-        s.moveCount = s.moveCount + 1
+        result := api.Move(tid, pos.X + dx, pos.Y + dy)
+        if result.Success
+            s.moveCount = s.moveCount + 1
 
 func PlayTurn(api: reference learn.LearnerAPI)
     api.Say("--- Turn {api.TurnNumber()} ---")
 
-    bot := NewStrategist()
-    bot.name = api.Recall("bot_name")
+    # Rebuild the strategist. `name` and the target are defaults the
+    # constructor sets; only moveCount changes, so only moveCount is worth
+    # remembering. Recall returns "" the first time — parse.IntOr makes
+    # that 0. (Recalling into name would blank it: "" is a valid string.)
+    bot := NewStrategist(api)
     bot.moveCount = parse.IntOr(api.Recall("bot_moves"), 0)
 
     api.Say(bot.Describe())
@@ -54,7 +61,6 @@ func PlayTurn(api: reference learn.LearnerAPI)
     for tid in api.MyTokens()
         bot.Step(api, tid)
 
-    api.Memo("bot_name", bot.name)
     api.Memo("bot_moves", "{bot.moveCount}")
     api.Done()
 

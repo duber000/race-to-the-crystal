@@ -1,9 +1,10 @@
 petiole main
 
-# 02-formation: build a line of three tokens across three turns, then
-# march them toward the crystal.
+# bonus-formation: build a line of three tokens across three turns, then
+# march them toward the crystal. A bridge between chapter 7 (types and
+# the memo) and chapter 8 (the action list) — not tied to one chapter.
 #
-# Run it with:  kukicha run learn/examples/02-formation/
+# Run it with:  kukicha run learn/examples/bonus-formation/
 #
 # This example teaches three things:
 #   - one action per phase: after you Place, the phase becomes ACTION, so
@@ -30,6 +31,7 @@ func DeployFormation(api: reference learn.LearnerAPI)
         api.Memo("phase", "march")
 
 func MarchToCrystal(api: reference learn.LearnerAPI)
+    crystal := api.CrystalPosition()
     for i from 0 to 3
         tid := parse.IntOr(api.Recall("t{i}"), 0)
         if tid <= 0
@@ -37,13 +39,13 @@ func MarchToCrystal(api: reference learn.LearnerAPI)
         pos := api.TokenPosition(tid)
         dx := 0
         dy := 0
-        if pos.X < 12
+        if pos.X < crystal.X
             dx = 1
-        else if pos.X > 12
+        else if pos.X > crystal.X
             dx = -1
-        if pos.Y < 12
+        if pos.Y < crystal.Y
             dy = 1
-        else if pos.Y > 12
+        else if pos.Y > crystal.Y
             dy = -1
         if dx isnt 0 or dy isnt 0
             api.Move(tid, pos.X + dx, pos.Y + dy)

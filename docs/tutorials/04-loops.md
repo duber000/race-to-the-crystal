@@ -1,6 +1,6 @@
 # Chapter 4: Loops
 
-**Example: `learn/examples/06-loops/`**
+**Example: `learn/examples/04-loops/`**
 
 Battles are won by tokens, and tokens come in crowds. Loops let one
 strategy govern them all.
@@ -9,7 +9,7 @@ strategy govern them all.
 
 ```kukicha
 for x from 0 to 3        # 0, 1, 2 — "to" is exclusive
-    _ = api.Place(10, x, 2)
+    api.Place(10, x, 2)
 ```
 
 `for x from 0 to 3` runs with x = 0, 1, 2. Use `through` for inclusive

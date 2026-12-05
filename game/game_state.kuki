@@ -572,6 +572,18 @@ func Generators on gs: reference GameState list of Generator
 func CrystalInstance on gs: reference GameState optional reference Crystal
     return gs.crystalInstance
 
+# CrystalPosition returns the board cell the crystal sits on. It is where the
+# board put it at creation and never moves; cross-package consumers (the
+# learn/ layer, tooling) should read this rather than hardcode a coordinate.
+# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+func CrystalPosition on gs: reference GameState types.Position
+    return gs.board.getCrystalPosition()
+
+# GeneratorPositions returns the four generator cells in board order (G1..G4).
+# kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
+func GeneratorPositions on gs: reference GameState list of types.Position
+    return gs.board.getGeneratorPositions()
+
 # kuki:suppress "exported-nonnull-reference" "deliberate carrier: internal app API — Kukicha enforces non-null at call sites; no Go consumers"
 func BoardWidth on gs: reference GameState int
     return gs.board.width

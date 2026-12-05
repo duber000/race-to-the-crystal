@@ -1,9 +1,9 @@
 petiole main
 
-# 03-first-strategy: use the game's own action list to make decisions.
+# 08-first-strategy: use the game's own action list to make decisions.
 # "Ask the game what you can do, then do the most aggressive thing."
 #
-# Run it with:  kukicha run learn/examples/03-first-strategy/
+# Run it with:  kukicha run learn/examples/08-first-strategy/
 #
 # api.Actions() returns the typed list of actions available to you:
 # AttackAction, MoveAction, DeployAction, EndTurnAction. This example
