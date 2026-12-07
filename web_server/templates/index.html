@@ -18,7 +18,7 @@
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="/static/favicon.png">
 
-    <title>Race to the Crystal - 3D Web View</title>
+    <title>Race to the Crystal</title>
 
     <!-- Stylesheet -->
     <link rel="stylesheet" href="/static/index.css">
@@ -40,7 +40,7 @@
     <!-- Connection Screen -->
     <div id="connection-screen">
         <div class="brand-crystal" aria-hidden="true"></div>
-        <h2>RACE TO THE CRYSTAL</h2>
+        <h2>Race to the Crystal</h2>
         <div>
             <input type="text" id="player-name-input" placeholder="Enter your name" maxlength="20" autocomplete="off" aria-label="Player name">
         </div>
@@ -59,11 +59,11 @@
 
     <!-- Lobby Browser Screen -->
     <div id="lobby-browser-screen" class="hidden">
-        <h2>GAME LOBBY</h2>
+        <h2>Games</h2>
 
         <!-- Join by Game ID Section -->
         <div class="join-by-id">
-            <h3 class="join-by-id-title">Join by Game ID:</h3>
+            <h3 class="join-by-id-title">Join by game ID</h3>
             <div class="join-by-id-row">
                 <input type="text" id="join-game-id-input" placeholder="Enter game ID or short ID"
                     class="join-by-id-input" autocomplete="off" spellcheck="false" aria-label="Game ID or short ID">
@@ -73,7 +73,7 @@
 
         <!-- Create Game Section -->
         <div id="create-game-section" class="hidden">
-            <h3 class="lobby-browse-title">Create a new game:</h3>
+            <h3 class="lobby-browse-title">Create a new game</h3>
             <input type="text" id="create-game-name-input" placeholder="Game name" maxlength="30" aria-label="Game name">
             <div class="player-count-row">
                 <label class="player-count-label" for="create-game-players-input">Players (2-4):</label>
@@ -89,7 +89,7 @@
             </div>
         </div>
 
-        <h3 class="lobby-browse-title">Or browse available games:</h3>
+        <h3 class="lobby-browse-title">Or browse available games</h3>
         <div id="game-list-container"></div>
         <div id="no-games-msg" class="no-games-msg hidden">No games available. Create one!</div>
         <div class="button-container">
@@ -118,12 +118,11 @@
 
     <details id="hud" open>
         <summary>
-            <h2>Race to the Crystal</h2>
+            <h2>Status</h2>
         </summary>
         <div class="panel-content" id="hud-content">
             <div class="status-line">Turn: <span id="turnNumber">0</span></div>
-            <div class="status-line">Phase: <span id="gamePhase">Setup</span></div>
-            <div class="status-line">Turn Phase: <span id="turnPhase">MOVEMENT</span></div>
+            <div class="status-line">Phase: <span id="turnPhase">Movement</span></div>
             <div class="status-line">Current Player: <span id="currentPlayer">-</span></div>
             <div class="status-line">Time Left: <span id="turn-timer" class="hidden"></span></div>
             <div class="status-line">Crystal: <span id="crystalStatus">Crystal unclaimed</span></div>
@@ -184,7 +183,6 @@
             <span class="mobile-controls-title">Help</span>
         </summary>
         <div class="mobile-controls-content" id="mobile-controls-content">
-            <h4>Touch Controls</h4>
             <ul>
                 <li><strong>Tap:</strong> Select / Move / Attack</li>
                 <li><strong>Pinch:</strong> Zoom</li>
@@ -196,33 +194,25 @@
     <!-- Mobile Action Bar (Fixed Bottom) -->
     <div id="mobile-action-bar">
         <button id="mobile-btn-deploy" class="action-btn" data-action="deploy">
-            <span class="btn-icon">⚡</span>
             <span class="btn-label">Deploy</span>
         </button>
         <button id="mobile-btn-camera" class="action-btn" data-action="camera">
-            <span class="btn-icon">📷</span>
             <span class="btn-label">View</span>
         </button>
         <button id="mobile-btn-end-turn" class="action-btn main-action" data-action="end_turn">
-            <span class="btn-icon">Done</span>
-            <span class="btn-label">End Turn</span>
+            <span class="btn-label">End turn</span>
         </button>
         <button id="mobile-btn-reset" class="action-btn" data-action="reset">
-            <span class="btn-icon">⌂</span>
             <span class="btn-label">Reset</span>
         </button>
         <button id="mobile-btn-menu" class="action-btn" data-action="menu">
-            <span class="btn-icon">≡</span>
             <span class="btn-label">Menu</span>
         </button>
     </div>
 
-    <!-- Hidden until ui_manager.showScreen('in_game') reveals it. -->
-    <div id="connectionStatus" class="connection-status hidden">Connected</div>
-
     <!-- Deploy Menu -->
     <div id="deployment-menu" class="hidden">
-        <div class="deployment-menu-title">DEPLOY TOKEN</div>
+        <div class="deployment-menu-title">Deploy a token</div>
         <div class="deployment-menu-grid">
             <button class="deploy-btn" data-health="10">10 HP &mdash; Slow (1 tile)</button>
             <button class="deploy-btn" data-health="8">8 HP &mdash; Slow (1 tile)</button>

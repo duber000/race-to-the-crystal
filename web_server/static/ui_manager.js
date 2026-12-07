@@ -2,7 +2,7 @@
 // UI Manager - Handles all UI screens, HUD, and user interface
 // ==========================================================================
 
-import { CRYSTAL_EFFECT, GAME_STATE_PHASE, TurnPhase } from './game_client.constants.js';
+import { CRYSTAL_EFFECT, TurnPhase } from './game_client.constants.js';
 import { UIUtils } from './ui.utils.js';
 
 class UIManager {
@@ -34,7 +34,6 @@ class UIManager {
 
         UIUtils.setHiddenById("hud", true);
         UIUtils.setHiddenById("controls", true);
-        UIUtils.setHiddenById("connectionStatus", true);
 
         switch (screenName) {
             case 'disconnected':
@@ -59,7 +58,6 @@ class UIManager {
                 }
                 UIUtils.setHiddenById("hud", false);
                 UIUtils.setHiddenById("controls", false);
-                UIUtils.setHiddenById("connectionStatus", false);
                 break;
             default:
                 console.warn(`[UI] Unknown screen: ${screenName}`);
@@ -182,7 +180,7 @@ class UIManager {
         const button = document.getElementById("ready-btn");
         if (button) {
             const pressed = Boolean(isReady);
-            button.textContent = pressed ? "Ready!" : "Ready?";
+            button.textContent = pressed ? "Ready" : "I'm ready";
             button.classList.toggle("ready", pressed);
             // .ready styles it; aria-pressed is what the a11y tree reads.
             button.setAttribute("aria-pressed", String(pressed));
@@ -340,7 +338,8 @@ class UIManager {
             strong.textContent = name;
 
             const span = document.createElement("span");
-            span.textContent = `${playerCount}/${maxPlayers} players • ${status}`;
+            // Wire status is an enum (WAITING, IN_PROGRESS, ...); show it as words.
+            span.textContent = `${playerCount}/${maxPlayers} players \u2022 ${status.toLowerCase().replace(/_/g, ' ')}`;
 
             info.appendChild(strong);
             info.appendChild(span);
@@ -420,7 +419,7 @@ class UIManager {
         // Update game name
         const gameName = document.getElementById("lobby-game-name");
         if (gameName) {
-            gameName.textContent = `${lobby.game_name || "Game Lobby"}${isHost ? " (Host)" : ""}`;
+            gameName.textContent = `${lobby.game_name || "Game lobby"}${isHost ? " (host)" : ""}`;
         }
 
         // Show the game ID so others can join by ID (the lobby browser only
@@ -474,7 +473,7 @@ class UIManager {
         display.onclick = () => {
             const copy = () => {
                 display.classList.add("game-id-copy-success");
-                display.textContent = "✓ Copied to clipboard!";
+                display.textContent = "Copied";
                 setTimeout(() => {
                     display.classList.remove("game-id-copy-success");
                     display.textContent = `Game ID: ${gameId}`;
@@ -501,7 +500,7 @@ class UIManager {
      * Update the in-game HUD.
      *
      * The DOM ids here must match web_server/templates/index.html:
-     *   #turnNumber #gamePhase #turnPhase #currentPlayer #playersList
+     *   #turnNumber #turnPhase #currentPlayer #playersList
      *   #crystalStatus #crystal-effects-indicator
      */
     updateHUD(gameState, localPlayerId) {
@@ -509,8 +508,7 @@ class UIManager {
 
         // --- turn / phase counters -------------------------------------------
         this._setText("turnNumber", gameState.turn_number ?? 0);
-        this._setText("gamePhase", gameState.phase || GAME_STATE_PHASE.SETUP);
-        this._setText("turnPhase", gameState.turn_phase || TurnPhase.MOVEMENT);
+        this._setText("turnPhase", this._displayPhase(gameState.turn_phase || TurnPhase.MOVEMENT));
 
         // --- current player --------------------------------------------------
         const currentPlayer = gameState.current_turn_player_id
@@ -574,6 +572,14 @@ class UIManager {
     }
 
     /**
+     * A wire enum (MOVEMENT, ACTION, END_TURN) as a word the player reads.
+     */
+    _displayPhase(value) {
+        const words = String(value).toLowerCase().replace(/_/g, ' ');
+        return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+
+    /**
      * Set an element's text content if the element exists.
      */
     _setText(id, value) {
@@ -589,7 +595,7 @@ class UIManager {
         if (el) {
             const crystal = gameState.crystal;
             if (!crystal) {
-                el.textContent = "Crystal unclaimed";
+                el.textContent = "Unclaimed";
             } else {
                 const holderId = crystal.controlling_player_id || crystal.holding_player_id;
                 const holder = holderId ? gameState.players?.[holderId] : null;
@@ -597,7 +603,7 @@ class UIManager {
                 const held = (crystal.holding_token_ids || []).length;
                 el.textContent = holder
                     ? `${holder.name || holderId} holds the crystal (${held}/${required} tokens)`
-                    : `Crystal unclaimed (needs ${required} tokens)`;
+                    : `Unclaimed (needs ${required} tokens)`;
             }
         }
         this._updateCrystalCharge(gameState);
@@ -660,40 +666,31 @@ class UIManager {
         panel.className = "effects-panel";
 
         for (const effect of activeEffects) {
-            let effectName, icon, cssClass;
+            let effectName, cssClass;
             switch (effect.effect_type) {
                 case CRYSTAL_EFFECT.FOG_OF_WAR:
                     effectName = "Fog of War";
-                    icon = "🌫️";
                     cssClass = "fog-of-war";
                     break;
                 case CRYSTAL_EFFECT.PHANTOM_ENEMIES:
                     effectName = "Phantom Enemies";
-                    icon = "👻";
                     cssClass = "phantom-enemies";
                     break;
                 case CRYSTAL_EFFECT.DAMAGE_BOOST:
                     effectName = "Damage Boost";
-                    icon = "⚡";
                     cssClass = "damage-boost";
                     break;
                 case CRYSTAL_EFFECT.SPEED_BOOST:
                     effectName = "Speed Boost";
-                    icon = "💨";
                     cssClass = "speed-boost";
                     break;
                 default:
                     effectName = "Unknown Effect";
-                    icon = "❓";
                     cssClass = "";
             }
 
             const badge = document.createElement("div");
             badge.className = `effect-badge ${cssClass}`.trim();
-
-            const iconSpan = document.createElement("span");
-            iconSpan.className = "effect-icon";
-            iconSpan.textContent = icon;
 
             const nameSpan = document.createElement("span");
             nameSpan.className = "effect-name";
@@ -703,7 +700,6 @@ class UIManager {
             duration.className = "effect-duration";
             duration.textContent = `${effect.turns_remaining} turn${effect.turns_remaining !== 1 ? "s" : ""}`;
 
-            badge.appendChild(iconSpan);
             badge.appendChild(nameSpan);
             badge.appendChild(duration);
             panel.appendChild(badge);
@@ -807,7 +803,7 @@ class UIManager {
         card.appendChild(title);
 
         const blurb = document.createElement('p');
-        blurb.textContent = 'Choose your view. You see exactly what they see — hidden units stay hidden.';
+        blurb.textContent = 'Spectating shows what this player sees. Hidden units stay hidden.';
         card.appendChild(blurb);
 
         const seats = document.createElement('div');
@@ -824,8 +820,11 @@ class UIManager {
             const name = player.player_name || player.name || `Seat ${idx + 1}`;
             const label = document.createElement('span');
             label.textContent = name;
+            // Only the fact a seat is AI-driven matters to a spectator; the
+            // wire client_type (HTTP_AI, WEB_BROWSER, ...) is not for players.
+            const clientType = String(player.client_type || '').toUpperCase();
             const kind = document.createElement('small');
-            kind.textContent = player.client_type || '';
+            kind.textContent = clientType.includes('AI') ? 'AI' : '';
             btn.appendChild(label);
             btn.appendChild(kind);
             btn.onclick = () => {
@@ -868,13 +867,121 @@ class UIManager {
         const banner = document.createElement('div');
         banner.id = 'spectate-banner';
         banner.className = 'spectate-banner';
-        banner.textContent = `SPECTATING — following ${followName}`;
+        banner.textContent = followName ? `Spectating ${followName}` : 'Spectating';
         document.body.appendChild(banner);
     }
 
     hideSpectateBanner() {
         const existing = document.getElementById('spectate-banner');
         if (existing) existing.remove();
+    }
+
+    /**
+     * In-page notice — the replacement for window.alert().
+     *
+     * A framed panel over a dimmed board: a title, one paragraph, and the
+     * given actions. Focus moves to the first action; Escape and the
+     * backdrop dismiss it unless `dismissible` is false; Tab stays inside;
+     * focus returns to where it was. One notice at a time.
+     *
+     * @param {Object} notice
+     * @param {string} notice.title
+     * @param {string} notice.body
+     * @param {Array<{label: string, onClick?: Function}>} [notice.actions]
+     * @param {boolean} [notice.dismissible=true]
+     */
+    showNotice({ title, body, actions = [], dismissible = true } = {}) {
+        this.hideNotice();
+        const previousFocus = document.activeElement;
+
+        const overlay = document.createElement("div");
+        overlay.className = "notice-overlay";
+
+        const card = document.createElement("div");
+        card.className = "notice-card";
+        card.setAttribute("role", "alertdialog");
+        card.setAttribute("aria-modal", "true");
+        card.setAttribute("aria-labelledby", "notice-title");
+        card.setAttribute("aria-describedby", "notice-body");
+
+        const heading = document.createElement("h3");
+        heading.id = "notice-title";
+        heading.textContent = title;
+        card.appendChild(heading);
+
+        const text = document.createElement("p");
+        text.id = "notice-body";
+        text.textContent = body;
+        card.appendChild(text);
+
+        const buttons = document.createElement("div");
+        buttons.className = "button-container";
+
+        // Keyboard: Escape dismisses (when allowed); Tab cycles inside the card.
+        const onKeydown = (e) => {
+            if (e.key === "Escape" && dismissible) {
+                e.preventDefault();
+                close();
+                return;
+            }
+            if (e.key !== "Tab") return;
+            const focusable = Array.from(card.querySelectorAll("button"));
+            if (focusable.length === 0) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+            }
+        };
+
+        const close = () => {
+            if (!overlay.parentNode) return;
+            overlay.remove();
+            document.removeEventListener("keydown", onKeydown, true);
+            this._noticeClose = null;
+            if (previousFocus && typeof previousFocus.focus === "function") {
+                previousFocus.focus();
+            }
+        };
+        this._noticeClose = close;
+
+        for (const action of actions) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = action.label;
+            btn.onclick = () => {
+                close();
+                if (action.onClick) action.onClick();
+            };
+            buttons.appendChild(btn);
+        }
+
+        if (dismissible) {
+            const dismiss = document.createElement("button");
+            dismiss.type = "button";
+            dismiss.textContent = "Close";
+            dismiss.onclick = close;
+            buttons.appendChild(dismiss);
+            overlay.onclick = (e) => {
+                if (e.target === overlay) close();
+            };
+        }
+
+        card.appendChild(buttons);
+        overlay.appendChild(card);
+        document.addEventListener("keydown", onKeydown, true);
+        document.body.appendChild(overlay);
+
+        const first = buttons.querySelector("button");
+        if (first) first.focus();
+    }
+
+    hideNotice() {
+        if (this._noticeClose) this._noticeClose();
     }
 
     setCanvas(canvas) {

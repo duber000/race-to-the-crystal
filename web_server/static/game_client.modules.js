@@ -7,6 +7,7 @@ import { InputHandler } from './input_handler.js';
 import { VanillaRenderer3D } from './webgl2/webgl2_renderer.js';
 import { CameraController as VanillaCameraController } from './webgl2/webgl2_camera.js';
 import { legalMoveDestinations } from './state_manager.js';
+import { UIUtils } from './ui.utils.js';
 import { STATE, TurnPhase, BOARD_CONFIG, BOARD_WIDTH, BOARD_HEIGHT, CELL_SIZE, WALL_HEIGHT } from './game_client.constants.js';
 
 /**
@@ -48,7 +49,7 @@ class ConnectionManager {
         });
 
         this.networkManager.on("connected", (data) => {
-            this.gameClient.uiManager.showConnectionStatus("Connected!");
+            this.gameClient.uiManager.showConnectionStatus("Connected");
             this.gameClient.uiManager.playerId = data.player_id || data.playerId;
             if (this.pendingSpectateGameId) {
                 const gid = this.pendingSpectateGameId;
@@ -73,7 +74,7 @@ class ConnectionManager {
             this.gameClient.isSpectator = true;
             this.gameClient.spectatingFollowing = data && data.follow_name ? data.follow_name : null;
             if (this.gameClient.uiManager.showSpectateBanner) {
-                this.gameClient.uiManager.showSpectateBanner(this.gameClient.spectatingFollowing || 'seat');
+                this.gameClient.uiManager.showSpectateBanner(this.gameClient.spectatingFollowing);
             }
             this.gameClient.updateUIState(STATE.IN_GAME);
         });
@@ -173,7 +174,10 @@ class ConnectionManager {
         });
 
         this.networkManager.on("invalid_action", (data) => {
-            this.gameClient.uiManager.showActionError(data.message);
+            // The wire reason ("MOVE_FAILED: not_in_range | from=…") is for
+            // logs; the player reads what went wrong in words.
+            console.warn('[Action rejected]', data.message);
+            this.gameClient.uiManager.showActionError(UIUtils.humanizeActionError(data.message));
         });
     }
 
@@ -327,7 +331,7 @@ class ConnectionManager {
     handleTurnTimedOut(data) {
         // The server passed on a turn that ran out of time.
         this.gameClient.uiManager.showActionError(
-            `${data.player_name} ran out of time — turn passed on.`,
+            `${data.player_name} ran out of time; the turn passed.`,
         );
         this.gameClient.uiManager.stopTurnCountdown();
     }
@@ -345,7 +349,13 @@ class ConnectionManager {
 
     handleGameWon(data) {
         this.triggerVictoryOnce();
-        alert(`GAME OVER! ${data.winner_name} has won the race to the crystal!`);
+        this.gameClient.uiManager.showNotice({
+            title: "Game over",
+            body: `${data.winner_name} wins the race to the crystal.`,
+            actions: [
+                { label: "Leave game", onClick: () => this.gameClient.uiController.quitGame() },
+            ],
+        });
     }
 
     /**
@@ -671,11 +681,11 @@ class InputController {
     toggleDeploymentMenu() {
         if (!this.gameClient.gameState) return;
         if (this.gameClient.gameState.current_turn_player_id !== this.gameClient.localPlayerId) {
-            this.gameClient.uiManager.showActionError("Not your turn!");
+            this.gameClient.uiManager.showActionError("It's not your turn.");
             return;
         }
         if (this.gameClient.turnPhase !== TurnPhase.MOVEMENT) {
-            this.gameClient.uiManager.showActionError("Can only deploy during movement phase!");
+            this.gameClient.uiManager.showActionError("You can only deploy during the movement phase.");
             return;
         }
 
@@ -773,25 +783,25 @@ class InputController {
 
         // Must have a controlled token
         if (this.gameClient.controlledTokenId === null) {
-            this.gameClient.uiManager.showActionError("No token controlled! Press TAB to cycle tokens.");
+            this.gameClient.uiManager.showActionError("No token selected. Press TAB to cycle through your tokens.");
             return;
         }
 
         // Must be our turn
         if (!this.gameClient.gameState || this.gameClient.gameState.current_turn_player_id !== this.gameClient.localPlayerId) {
-            this.gameClient.uiManager.showActionError("Not your turn!");
+            this.gameClient.uiManager.showActionError("It's not your turn.");
             return;
         }
 
         // Must be in movement phase
         if (this.gameClient.turnPhase !== TurnPhase.MOVEMENT) {
-            this.gameClient.uiManager.showActionError("Can only move during movement phase!");
+            this.gameClient.uiManager.showActionError("You can only move during the movement phase.");
             return;
         }
 
         const token = this.gameClient.gameState.tokens[this.gameClient.controlledTokenId];
         if (!token || !token.is_alive || !token.is_deployed) {
-            this.gameClient.uiManager.showActionError("Invalid token!");
+            this.gameClient.uiManager.showActionError("That token can't be used.");
             return;
         }
 
@@ -799,7 +809,7 @@ class InputController {
         // input direction (8-way, so diagonals work and walls never dead-end)
         const destination = this.calculateCameraRelativeDestination(token, direction);
         if (!destination) {
-            this.gameClient.uiManager.showActionError("No valid move in that direction!");
+            this.gameClient.uiManager.showActionError("No valid move in that direction.");
             return;
         }
 
@@ -996,17 +1006,7 @@ class InputController {
     }
 
     quitGame() {
-        // Clean up all resources
-        if (this.gameClient.networkManager) {
-            this.gameClient.networkManager.disconnect();
-        }
-        if (this.gameClient.inputHandler) {
-            this.gameClient.inputHandler.dispose();
-        }
-        if (this.gameClient.renderer) {
-            this.gameClient.renderer.dispose();
-        }
-        alert("Game quit. You can close this window.");
+        this.gameClient.uiController.quitGame();
     }
 
     switchPlayer(playerIndex) {
@@ -1092,9 +1092,7 @@ class UIController {
         this.gameClient.uiManager.setupLobbyBrowserHandlers(
             (gameName, playerCount) => {
                 if (!this.gameClient.networkManager) {
-                    alert(
-                        "Connection error: Network manager not found. Please reconnect.",
-                    );
+                    this.gameClient.uiManager.showLobbyError("You're not connected to the server. Please reconnect.");
                     return;
                 }
                 this.gameClient.networkManager.createGame(gameName, playerCount || 4);
@@ -1143,12 +1141,52 @@ class UIController {
         try {
             this.gameClient.networkManager.startGame();
         } catch (error) {
-            alert(error.message);
+            this.gameClient.uiManager.showLobbyError(error.message);
         }
     }
 
     leaveLobby() {
         this.gameClient.networkManager.leaveLobby();
+    }
+
+    /**
+     * Leave the match: disconnect, tear the game modules down, and reset the
+     * client so the next game in this page re-initialises them
+     * (`initGameModules` keys off `renderer`, `handleFullState` off
+     * `gameInitialized`). The connection screen says why it appeared.
+     */
+    quitGame() {
+        const gc = this.gameClient;
+        gc.uiManager.hideNotice();
+        gc.networkManager?.disconnect();
+        try {
+            gc.inputHandler?.dispose();
+        } catch (e) {
+            console.warn("[quitGame] input handler dispose failed:", e);
+        }
+        try {
+            gc.renderer?.dispose();
+        } catch (e) {
+            console.warn("[quitGame] renderer dispose failed:", e);
+        }
+        gc.inputHandler = null;
+        gc.renderer = null;
+        gc.cameraController = null;
+        gc.controlledTokenId = null;
+        gc.gameInitialized = false;
+        gc.connectionManager.victoryTriggered = false;
+
+        gc.stateManager.clearSelection();
+        gc.uiManager.stopTurnCountdown();
+        gc.uiManager.toggleDeploymentMenu(false);
+        gc.uiManager.clearSelection();
+        gc.uiManager.hideSpectateBanner();
+        gc.commsManager?.clear();
+        gc.commsManager?.hide();
+        gc.replayController?.exit();
+
+        gc.uiManager.showScreen("disconnected");
+        gc.uiManager.showConnectionStatus("You left the game.");
     }
 
     initGameModules() {
@@ -1164,7 +1202,11 @@ class UIController {
             // No fallback renderer remains (Babylon.js was removed 2026-11-10);
             // surface a fatal, user-visible error instead of a blank canvas.
             console.error('[initGameModules] Renderer setup failed:', err);
-            alert('This browser cannot start the 3D view (WebGL2 is required). See the console for details.');
+            this.gameClient.uiManager.showNotice({
+                title: "Can't start the 3D view",
+                body: "This browser can't run the game (WebGL2 is required). Try updating your browser.",
+                actions: [{ label: "Leave game", onClick: () => this.quitGame() }],
+            });
         }
     }
 

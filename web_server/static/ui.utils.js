@@ -236,6 +236,64 @@ class UIUtils {
     errorDiv.setAttribute("role", "alert");
     return errorDiv;
   }
+
+  /**
+   * Turn a wire-level action failure into a sentence for the player.
+   *
+   * The server reports failures as `"<ACTION>_FAILED: <reason> | k=v"` (or
+   * `CANNOT <ACTION>: <reason>` through the shared error formatter). Those
+   * strings are for logs and API clients; the player gets the reason in
+   * words. Anything unrecognised passes through unchanged rather than being
+   * hidden.
+   */
+  static humanizeActionError(message) {
+    const raw = String(message ?? '').trim();
+    if (!raw) return 'That action was rejected.';
+
+    const match = /^(?:CANNOT\s+)?([A-Z_]+?)(?::|_FAILED:)\s*([a-z_]+)/.exec(raw);
+    const action = match ? match[1] : '';
+    const reason = match ? match[2] : '';
+
+    const byActionAndReason = {
+      MOVE_wrong_phase: 'You can only move during the movement phase.',
+      ATTACK_wrong_phase: 'You can only attack during the action phase.',
+      DEPLOY_wrong_phase: 'You can only deploy during the movement phase.',
+    };
+    const byReason = {
+      wrong_game_phase: "The game isn't running.",
+      game_not_playing: "The game isn't running.",
+      game_finished: 'The game is over.',
+      not_your_turn: "It's not your turn.",
+      not_player_turn: "It's not your turn.",
+      wrong_phase: "You can't do that in this phase.",
+      token_not_found: "That token isn't in this game.",
+      not_owner: "That token isn't yours.",
+      token_not_owned: "That token isn't yours.",
+      not_deployed: 'That token has not been deployed yet.',
+      token_not_deployed: 'That token has not been deployed yet.',
+      token_dead: 'That token has been destroyed.',
+      token_destroyed: 'That token has been destroyed.',
+      invalid_destination: "That token can't move there.",
+      not_in_range: "That's out of range.",
+      not_adjacent: "That target isn't adjacent.",
+      friendly_fire: "You can't attack your own token.",
+      invalid_health: 'That token strength is not available.',
+      no_reserve: 'You have no tokens of that strength left.',
+      out_of_bounds: "That's off the board.",
+      cell_occupied: 'That cell is occupied.',
+      invalid_position: "You can't do that there.",
+      player_not_in_game: "You're not in this game.",
+      player_not_found: "You're not in this game.",
+    };
+
+    const hit = byActionAndReason[`${action}_${reason}`] || byReason[reason];
+    if (hit) return hit;
+    if (/^rate limit/i.test(raw)) return 'Too many actions at once. Wait a moment and try again.';
+    if (/^unknown action type/i.test(raw)) return "The server didn't recognise that action.";
+    if (/^validation failed:/i.test(raw)) return 'The action was rejected. Try again.';
+    if (/^cannot end turn/i.test(raw)) return "You can't end the turn right now.";
+    return raw;
+  }
 }
 
 export { UIUtils };

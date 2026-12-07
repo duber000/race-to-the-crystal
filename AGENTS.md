@@ -284,9 +284,35 @@ was modernized 2026-11-10. Rules of the road for future web-UI work:
 - **Markup and CSS must use the same names.** IDs in the HTML
   (`#deployment-menu`, `#tactical-comms`, `#replay-controls`) are styled
   with `#id` selectors; classes created by JS at runtime (`.player-status.is-ready`,
-  `.spectate-*`, `.comms-*`, `.replay-*`, `.radial-*`, `.action-error`) must
+  `.spectate-*`, `.comms-*`, `.replay-*`, `.action-error`) must
   match the CSS exactly. A mismatch fails silently — the element renders
   with no styles (this is how the deploy menu shipped unstyled for a while).
+- **No LLM-UI slop: restrained type, honest status, human copy.** The UI
+  font is `--font-ui` (system sans); `--font-mono` is only for identifiers
+  and terminal readouts (the game ID, turn number, timer, charge) — never
+  prose or controls. Headings and buttons are sentence case — no
+  `text-transform: uppercase` / wide tracking as a default, and no emoji
+  as icons. Sections are separated by divider rules and type scale, not
+  bordered cards inside bordered cards (`.game-item`, `.player-item`,
+  `.comms-entry`, `.player-info` are plain rows with a rule between). A
+  status badge must change with state: no perpetual "connected" chip, no
+  infinite pulse/breathe animation (the turn-timer pulse is the model — it
+  fires on an exceptional state only). Server failure strings
+  (`MOVE_FAILED: not_in_range | …`) never reach the screen verbatim —
+  `UIUtils.humanizeActionError` in `ui.utils.js` maps them to sentences
+  (unit-tested in `tests/js/ui_utils.test.cjs`); add a mapping when you
+  add a reason code. User-facing copy never names internals (class names,
+  `client_type`, "see the console").
+- **The 80s/Tron look is glowing *lines*, not glowing surfaces.** Glow lives
+  on borders and edges (`--glow-line`, `--glow-line-strong` — tight halos),
+  with flat neon fills on near-black. No gradients except the body grid
+  lines, no vignette (the WebGL post pass already does CRT vignette/grain/
+  aberration), no aurora blobs, no inset "glass edge" highlights, no broad
+  halos. The one text glow on the page is the screen `h2` title. No
+  `window.alert()` — use `UIManager.showNotice({ title, body, actions })`,
+  a framed in-page panel that manages focus and is dismissible with
+  Escape; `UIController.quitGame()` is the teardown that lets the next
+  match in the same page re-initialise the renderer.
 - **`index.css` is cascade-layered** (`reset, tokens, base, components,
   utilities`). `.hidden` lives in `utilities` and beats component `display`
   rules through layer order — never add `!important` to win against it.

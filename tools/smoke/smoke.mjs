@@ -391,9 +391,9 @@ try {
     console.log('INFO  not yet automated: deployment phase (auto-deployed in fresh games), attacks (no adjacent enemies on turn 1), first-person WASD/TAB, mobile/touch');
   }
 
-  // HUD should show a running game phase for a fresh match
-  const phase = await a.page.textContent('#gamePhase');
-  console.log(`INFO  game phase shown in HUD: "${phase?.trim()}"`);
+  // HUD should still show the turn phase after a full interaction round
+  const phase = await a.page.textContent('#turnPhase');
+  console.log(`INFO  turn phase shown in HUD: "${phase?.trim()}"`);
 
   await a.context.close();
   await b.context.close();
