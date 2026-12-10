@@ -5,9 +5,9 @@
 # stdlib is pinned to (.kukicha/stdlib/KUKICHA_VERSION). Bump them together
 # with go.mod and the vendored stdlib -- a compiler older than the sources
 # fails at the transpile step.
-FROM golang:1.27.4-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
-ARG KUKICHA_VERSION=v0.86.12
+ARG KUKICHA_VERSION=v0.86.14
 
 # Install kukicha compiler
 RUN go install kukicha.org/kukicha/cmd/kukicha@${KUKICHA_VERSION}
