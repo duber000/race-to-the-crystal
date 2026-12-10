@@ -193,16 +193,16 @@ func WriteZip(archivePath string, paths []string) error {
 	if err_4 != nil {
 		return err_4
 	}
-	defer out.Close()
 	zw := zip.NewWriter(out)
-	defer zw.Close()
+	var writeErr error
 	for _, p := range paths {
 		info, err_5 := os.Stat(p)
 		if err_5 != nil {
 			return err_5
 		}
 		if info.IsDir() {
-			return fmt.Errorf("archive: WriteZip does not recurse directories (%v); use WriteTarGz for directory trees", p)
+			writeErr = fmt.Errorf("archive: WriteZip does not recurse directories (%v); use WriteTarGz for directory trees", p)
+			break
 		}
 		hdr, err_6 := zip.FileInfoHeader(info)
 		if err_6 != nil {
@@ -224,8 +224,20 @@ func WriteZip(archivePath string, paths []string) error {
 			return err_9
 		}
 		if copyErr != nil {
-			return copyErr
+			writeErr = copyErr
+			break
 		}
+	}
+	zwCloseErr := zw.Close()
+	outCloseErr := out.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if zwCloseErr != nil {
+		return zwCloseErr
+	}
+	if outCloseErr != nil {
+		return outCloseErr
 	}
 	return nil
 }
@@ -246,12 +258,25 @@ func WriteTarGz(archivePath string, sourceDir string) error {
 	if err_11 != nil {
 		return err_11
 	}
-	defer out.Close()
 	gw := gzip.NewWriter(out)
-	defer gw.Close()
 	tw := tar.NewWriter(gw)
-	defer tw.Close()
-	return writeTarDir(tw, sourceDir, sourceDir)
+	writeErr := writeTarDir(tw, sourceDir, sourceDir)
+	twCloseErr := tw.Close()
+	gwCloseErr := gw.Close()
+	outCloseErr := out.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if twCloseErr != nil {
+		return twCloseErr
+	}
+	if gwCloseErr != nil {
+		return gwCloseErr
+	}
+	if outCloseErr != nil {
+		return outCloseErr
+	}
+	return nil
 }
 
 // detectFormat returns "zip", "targz", or "" based on the file extension.
@@ -571,16 +596,16 @@ func writeTarDir(tw *tar.Writer, root string, dir string) error {
 		if err_35 != nil {
 			return err_35
 		}
-		hdr, err_36 := tar.FileInfoHeader(info, "")
-		if err_36 != nil {
-			return err_36
-		}
-		hdr.Name = filepath.ToSlash(rel)
-		err_37 := tw.WriteHeader(hdr)
-		if err_37 != nil {
-			return err_37
-		}
 		if info.IsDir() {
+			hdr, err_36 := tar.FileInfoHeader(info, "")
+			if err_36 != nil {
+				return err_36
+			}
+			hdr.Name = filepath.ToSlash(rel)
+			err_37 := tw.WriteHeader(hdr)
+			if err_37 != nil {
+				return err_37
+			}
 			err_38 := writeTarDir(tw, root, full)
 			if err_38 != nil {
 				return err_38
@@ -590,14 +615,23 @@ func writeTarDir(tw *tar.Writer, root string, dir string) error {
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		src, err_39 := os.Open(full)
+		hdr, err_39 := tar.FileInfoHeader(info, "")
 		if err_39 != nil {
 			return err_39
 		}
-		_, copyErr := io.Copy(tw, src)
-		err_40 := src.Close()
+		hdr.Name = filepath.ToSlash(rel)
+		err_40 := tw.WriteHeader(hdr)
 		if err_40 != nil {
 			return err_40
+		}
+		src, err_41 := os.Open(full)
+		if err_41 != nil {
+			return err_41
+		}
+		_, copyErr := io.Copy(tw, src)
+		err_42 := src.Close()
+		if err_42 != nil {
+			return err_42
 		}
 		if copyErr != nil {
 			return copyErr

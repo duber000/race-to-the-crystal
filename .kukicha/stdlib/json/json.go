@@ -887,12 +887,12 @@ func reflectMapStringKeys(cm reflect.Value) []string {
 }
 
 // JSONValue is a sum type over the six JSON value kinds. Returned by
-// ParseValue/ParseStringValue/ReadValue when callers want to walk
+// ParseValue/ParseBytesValue/ReadValue when callers want to walk
 // unknown-shape JSON without type-asserting `any` themselves.
 //
 // Example:
 //
-//	v := json.ParseString(raw) onerr return
+//	v := json.ParseValue(raw) onerr return
 //	switch v
 //	    when json.Str
 //	        print(t.Value)
@@ -1010,6 +1010,61 @@ func ReadValue(reader io.Reader) (JSONValue, error) {
 	}
 	_ = err_32
 	return decodeJSON(raw), nil
+}
+
+// DecodeInto decodes an already-decoded `any` tree — the shape ParseBytesInto
+// produces into `empty any`, i.e. nil / bool / float64 / string / []any /
+// map[string]any — into a typed target. Target must be a pointer (use
+// "reference of" in Kukicha). The tree is re-encoded internally so the target
+// sees the same case-insensitive field matching and `,unknown` capture as
+// ParseBytesInto. An empty tree is JSON null, which has no fields to decode
+// into a value — DecodeInto reports it rather than leaving the target
+// untouched.
+// Example: json.DecodeInto(tree, reference of cfg) onerr return
+func DecodeInto(tree any, target any) error {
+	if tree == nil {
+		return kukierrors.New("json: cannot decode a null tree into a value")
+	}
+	data, err := marshalValue(tree)
+	if err != nil {
+		return err
+	}
+	return ParseBytesInto(data, target)
+}
+
+// DecodeValueInto decodes a JSONValue variant tree into a typed target.
+// Target must be a pointer (use "reference of" in Kukicha).
+// Example: json.DecodeValueInto(value, reference of cfg) onerr return
+func DecodeValueInto(value JSONValue, target any) error {
+	return DecodeInto(jsonValueToAny(value), target)
+}
+
+// jsonValueToAny flattens a JSONValue variant tree back into the `any` shape
+// encoding/json produces (nil / bool / float64 / string / []any / map[string]any).
+func jsonValueToAny(value JSONValue) any {
+	switch v := value.(type) {
+	case Null:
+		return nil
+	case Bool:
+		return v.Value
+	case Num:
+		return v.Value
+	case Str:
+		return v.Value
+	case Array:
+		out := make([]any, 0, len(v.Items))
+		for _, item := range v.Items {
+			out = append(out, jsonValueToAny(item))
+		}
+		return out
+	case Object:
+		out := make(map[string]any, len(v.Fields))
+		for k, item := range v.Fields {
+			out[k] = jsonValueToAny(item)
+		}
+		return out
+	}
+	return nil
 }
 
 // Frozen is a comparable, hashable snapshot of a JSON value. Use it as a
@@ -1366,7 +1421,7 @@ func DecodeStringWith[T any](c Codec, data string) (T, error) {
 }
 
 // DecodeWith parses JSON bytes into a typed value. Same as DecodeStringWith
-// but takes bytes — matches the json.Parse / json.ParseString split.
+// but takes bytes — matches the json.Parse / json.ParseBytes split.
 // Example: u := c |> json.DecodeWith of User from data onerr return
 func DecodeWith[T any](c Codec, data []byte) (T, error) {
 	target := *new(T)
@@ -1585,7 +1640,13 @@ var ErrTypeMismatch = kukierrors.New("json: value is not of the expected type")
 // jsontext.Value at that path. Returns ErrPathNotFound (wrapped) when
 // a segment is absent. The caller owns the returned Value (it is a
 // Clone so it survives past subsequent decoder use).
+//
+// The whole document is validated before walking. An absent path must not
+// mask trailing garbage or malformed JSON as Missing/ErrPathNotFound.
 func walkSegments(data []byte, segs []PathSegment) (jsontext.Value, error) {
+	if derr := validateFullDocument(data); derr != nil {
+		return nil, derr
+	}
 	if len(segs) == 0 {
 		v := jsontext.Value(data)
 		if !v.IsValid() {
@@ -1729,9 +1790,6 @@ func LookupBytes(data []byte, segments ...PathSegment) LookupResult {
 		}
 		return Invalid{Error: err}
 	}
-	if derr := validateFullDocument(data); derr != nil {
-		return Invalid{Error: derr}
-	}
 	value, verr := valueToJSONValue(v)
 	if verr != nil {
 		return Invalid{Error: verr}
@@ -1772,9 +1830,6 @@ func StringAtBytes(data []byte, segments ...PathSegment) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if derr := validateFullDocument(data); derr != nil {
-		return "", derr
-	}
 	if v.Kind() != jsontext.KindString {
 		return "", wrapTypeMismatch("string", v.Kind())
 	}
@@ -1807,9 +1862,6 @@ func IntAtBytes(data []byte, segments ...PathSegment) (int64, error) {
 	v, err := walkSegments(data, segments)
 	if err != nil {
 		return 0, err
-	}
-	if derr := validateFullDocument(data); derr != nil {
-		return 0, derr
 	}
 	if v.Kind() != jsontext.KindNumber {
 		return 0, wrapTypeMismatch("number", v.Kind())
@@ -1857,9 +1909,6 @@ func FloatAtBytes(data []byte, segments ...PathSegment) (float64, error) {
 	if err != nil {
 		return 0.0, err
 	}
-	if derr := validateFullDocument(data); derr != nil {
-		return 0.0, derr
-	}
 	if v.Kind() != jsontext.KindNumber {
 		return 0.0, wrapTypeMismatch("number", v.Kind())
 	}
@@ -1882,9 +1931,6 @@ func BoolAtBytes(data []byte, segments ...PathSegment) (bool, error) {
 	v, err := walkSegments(data, segments)
 	if err != nil {
 		return false, err
-	}
-	if derr := validateFullDocument(data); derr != nil {
-		return false, derr
 	}
 	if v.Kind() == jsontext.KindTrue {
 		return true, nil

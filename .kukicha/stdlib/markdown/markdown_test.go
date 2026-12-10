@@ -163,3 +163,15 @@ func TestMermaidFencesEscapeHTMLInsideDiagram(t *testing.T) {
 	test.AssertFalse(t, kukistring.Contains(out, "<script>alert"))
 	test.AssertContains(t, out, "&lt;/pre&gt;&lt;script&gt;")
 }
+
+// TestZeroConverterRenderReturnsError pins the uninitialized-handle
+// convention: a zero-value Converter (never passed through Compile)
+// returns an error from Render instead of nil-panicking inside goldmark —
+// mirroring template's errUninitializedTemplate contract.
+func TestZeroConverterRenderReturnsError(t *testing.T) {
+	var conv markdown.Converter
+	out, err := conv.Render("# Hello")
+	test.AssertError(t, err)
+	test.AssertContains(t, err.Error(), "not initialized")
+	test.AssertEqual(t, out, "")
+}

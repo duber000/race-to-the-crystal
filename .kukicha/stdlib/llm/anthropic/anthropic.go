@@ -287,6 +287,8 @@ func decodeToolResultContent(raw jsontext.Value) []content.Content {
 			err := json.ParseBytesInto(data, &block)
 			if err == nil {
 				out = append(out, decodeContentBlock(block))
+			} else {
+				out = append(out, content.Raw{Type: "malformed", Data: it})
 			}
 		}
 		return out

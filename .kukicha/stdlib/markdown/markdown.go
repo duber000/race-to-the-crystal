@@ -39,6 +39,7 @@ package markdown
 
 import (
 	"bytes"
+	"errors"
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
 	"github.com/yuin/goldmark/v2/parser"
@@ -79,11 +80,17 @@ func GFM() Options {
 
 // Converter is a compiled Markdown engine — extensions wired once, ready to
 // render many documents. Construct with markdown.Compile; the zero value is
-// not usable. Method: Render(md).
+// not usable: Render on a zero-value Converter returns
+// errUninitializedConverter instead of nil-panicking. Method: Render(md).
 type Converter struct {
 	p parser.Parser
 	r gmhtml.Renderer
 }
+
+// errUninitializedConverter is returned by Render on a zero-value
+// Converter — composes with onerr instead of nil-panicking, mirroring
+// template's errUninitializedTemplate.
+var errUninitializedConverter = errors.New("markdown: converter is not initialized")
 
 // Compile wires a Markdown engine for opts once and returns it ready for
 // repeated rendering — parse-once/render-many for hot paths (web handlers
@@ -185,9 +192,12 @@ func mermaidFenceDecorator(next gmhtml.NodeRenderer) gmhtml.NodeRenderer {
 
 // Render renders md to HTML through the compiled engine. The same Converter
 // may render many documents — extension wiring is reused, not re-built per
-// call.
+// call. A zero-value Converter returns errUninitializedConverter.
 // Example: html := conv.Render(md) onerr return
 func (c Converter) Render(md string) (string, error) {
+	if (c.p == nil) || (c.r == nil) {
+		return "", errUninitializedConverter
+	}
 	buf := bytes.Buffer{}
 	source := []byte(md)
 	doc := c.p.Parse(source)

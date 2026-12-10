@@ -13,6 +13,7 @@ func newEffectGame() reference GameState
     return reference of gs
 
 # The token dicts in a state, keyed by id as text.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func stateTokens(state: StateDict) map of string to StateDict
     tokensVal := state["tokens"]
     if tokensVal is map of string to StateDict as tokens
@@ -29,6 +30,7 @@ func phantomIdsIn(state: StateDict) list of int
     return result
 
 # Does the threat map list this token id against any cell?
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func threatMapLists(state: StateDict, tokenId: int) bool
     threatsVal := state["threat_map"]
     if threatsVal is map of string to list of int as threats

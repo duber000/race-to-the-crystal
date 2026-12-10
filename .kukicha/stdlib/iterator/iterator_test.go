@@ -4,7 +4,10 @@
 package iterator_test
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"kukicha.org/stdlib/iterator"
 	strpkg "kukicha.org/stdlib/string"
@@ -267,39 +270,107 @@ func TestInfiniteIteratorBoundedByTake(t *testing.T) {
 // --- TestLines ---
 // Lines is the reader-boundary producer: the streaming counterpart of
 // string.Lines (which materializes). Each line arrives without holding the
-// whole input in memory, and early exit (Take/break) stops the read.
+// whole input in memory, and early exit (break) stops the read. Read
+// failures surface as a terminal empty-line-with-error pair, so the
+// consumer can tell a truncated stream from a complete one.
 func TestLines(t *testing.T) {
-	rd := strings.NewReader("alpha\nbeta\ngamma\n")
-	lines := iterator.Collect(iterator.Lines(rd))
-	test.AssertEqual(t, lines, []string{"alpha", "beta", "gamma"})
+	t.Run("clean stream", func(t *testing.T) {
+		rd := strings.NewReader("alpha\nbeta\ngamma\n")
+		lines, err := collectLines(rd)
+		test.AssertNoError(t, err)
+		test.AssertEqual(t, lines, []string{"alpha", "beta", "gamma"})
+	})
 	t.Run("last line without trailing newline", func(t *testing.T) {
 		rd2 := strings.NewReader("one\ntwo")
-		got := iterator.Collect(iterator.Lines(rd2))
+		got, err := collectLines(rd2)
+		test.AssertNoError(t, err)
 		test.AssertEqual(t, got, []string{"one", "two"})
 	})
 	t.Run("empty input", func(t *testing.T) {
 		rd3 := strings.NewReader("")
-		got := iterator.Collect(iterator.Lines(rd3))
+		got, err := collectLines(rd3)
+		test.AssertNoError(t, err)
 		test.AssertEqual(t, len(got), 0)
 	})
 	t.Run("lazy: early exit stops reading", func(t *testing.T) {
 		rd4 := strings.NewReader("first\nsecond\nthird\n")
-		first, err := iterator.Nth(iterator.Lines(rd4), 0)
-		test.AssertNoError(t, err)
+		first := ""
+		for line, lineErr := range iterator.Lines(rd4) {
+			test.AssertNoError(t, lineErr)
+			first = line
+			break
+		}
 		test.AssertEqual(t, first, "first")
 	})
 	t.Run("drops the trailing \\r of CRLF input", func(t *testing.T) {
 		rd5 := strings.NewReader("win\r\nlines\r\n")
-		got := iterator.Collect(iterator.Lines(rd5))
+		got, err := collectLines(rd5)
+		test.AssertNoError(t, err)
 		test.AssertEqual(t, got, []string{"win", "lines"})
 	})
 	t.Run("long lines pass the default scanner limit", func(t *testing.T) {
 		long := strpkg.Repeat("x", 200*1024)
 		rd6 := strings.NewReader(fmt.Sprintf("%v\nshort\n", long))
-		got := iterator.Collect(iterator.Lines(rd6))
+		got, err := collectLines(rd6)
+		test.AssertNoError(t, err)
 		test.AssertEqual(t, len(got), 2)
 		test.AssertEqual(t, len(got[0]), 200*1024)
 	})
+	t.Run("mid-stream read failure surfaces as a terminal error pair", func(t *testing.T) {
+		got, err := collectLines(&flakyReader{inner: strings.NewReader("line one\n")})
+		test.AssertError(t, err)
+		test.AssertEqual(t, got, []string{"line one"})
+	})
+	t.Run("over-long line surfaces ErrTooLong instead of silent truncation", func(t *testing.T) {
+		huge := strpkg.Repeat("x", 9*1024*1024)
+		rd7 := strings.NewReader(fmt.Sprintf("%v\nnever yielded\n", huge))
+		got, err := collectLines(rd7)
+		test.AssertErrorIs(t, err, bufio.ErrTooLong)
+		test.AssertEqual(t, len(got), 0)
+	})
+}
+
+// collectLines drains an iterator.Lines sequence, stopping at the first
+// error pair and reporting it.
+func collectLines(rd io.Reader) ([]string, error) {
+	got := []string{}
+	for line, err := range iterator.Lines(rd) {
+		if err != nil {
+			return got, err
+		}
+		got = append(got, line)
+	}
+	return got, nil
+}
+
+// flakyReader serves its inner reader's first chunk, then fails — the
+// mid-stream failure shape Lines must surface.
+type flakyReader struct {
+	inner  *strings.Reader
+	served bool
+}
+
+func (r *flakyReader) Read(p []byte) (int, error) {
+	if r.served {
+		return 0, errors.New("flaky reader failed")
+	}
+	n, _ := r.inner.Read(p)
+	if n > 0 {
+		r.served = true
+		return n, nil
+	}
+	r.served = true
+	return 0, errors.New("flaky reader failed")
+}
+
+// NthOr defaults only on absence; a negative n is a caller bug and panics
+// (matching random.Choice's stance).
+func TestNthOrPanicsOnNegative(t *testing.T) {
+	test.AssertPanics(t, "NthOr negative n", func() {
+		iterator.NthOr(iterator.Values([]int{1, 2, 3}), -1, 99)
+	})
+	got := iterator.NthOr(iterator.Values([]int{1, 2, 3}), 5, 99)
+	test.AssertEqual(t, got, 99)
 }
 
 // --- TestChunk ---
@@ -390,9 +461,10 @@ func TestNthOr(t *testing.T) {
 		got := iterator.NthOr(iterator.Values(items), 5, -1)
 		test.AssertEqual(t, got, -1)
 	})
-	t.Run("negative n falls back", func(t *testing.T) {
-		got := iterator.NthOr(iterator.Values(items), -1, -1)
-		test.AssertEqual(t, got, -1)
+	t.Run("negative n is a caller bug and panics", func(t *testing.T) {
+		test.AssertPanics(t, "NthOr negative n", func() {
+			iterator.NthOr(iterator.Values(items), -1, -1)
+		})
 	})
 }
 

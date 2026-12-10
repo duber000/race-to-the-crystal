@@ -48,7 +48,7 @@ func HandleJoinGame on h: reference HTTPHandler(gameId: string, body: JSONMap, c
             data: empty JSONMap,
         }
 
-    playerName := maps.StringOr(body, "player_name", "")
+    playerName := maps.StringOr(body, "player_name", "") onerr ""
     if playerName is empty
         return APIResponse{
             success: false,
@@ -154,7 +154,7 @@ func HandleAction on h: reference HTTPHandler(gameId: string, authHeader: string
             data: empty JSONMap,
         }
 
-    typeStr := maps.StringOr(body, "type", "")
+    typeStr := maps.StringOr(body, "type", "") onerr ""
     if typeStr is empty
         return APIResponse{
             success: false,
@@ -657,7 +657,7 @@ func HandleSay on h: reference HTTPHandler(gameId: string, authHeader: string, b
     if not h.rateLimiter.CheckChat(payload.playerId)
         return APIResponse{success: false, message: "rate limit exceeded", data: empty JSONMap}
 
-    text := maps.StringOr(body, "text", "")
+    text := maps.StringOr(body, "text", "") onerr ""
     if text is empty
         return APIResponse{success: false, message: "missing text", data: empty JSONMap}
     if len(text) > MAX_RADIO_TEXT_LENGTH
@@ -684,7 +684,7 @@ func HandleSay on h: reference HTTPHandler(gameId: string, authHeader: string, b
 
     # The comms sidebar keys its tone indicator off this field. Unknown
     # tones fall back to neutral rather than inventing a new badge.
-    tone := maps.StringOr(body, "tone", "neutral")
+    tone := maps.StringOr(body, "tone", "neutral") onerr "neutral"
     if tone isnt "confident" and tone isnt "aggressive" and tone isnt "cautious" and tone isnt "neutral"
         tone = "neutral"
 

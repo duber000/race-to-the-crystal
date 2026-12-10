@@ -493,9 +493,12 @@ type ClientTool struct {
 }
 
 // CallToolResult represents the result of a tool call.
-// Text is the concatenated text from all content items (Text verbatim;
-// Image as "[image: mime]"; Audio as "[audio: mime]";
-// Link as "[resource: uri]"; Embedded as its text if available).
+// Text is the concatenated text from all content items (Text and Thinking
+// bodies verbatim; Image as "[image: mime]" ("[image]" when the type is
+// unavailable); Audio as "[audio: mime]"; Link as "[resource: uri]";
+// Embedded as its text if available, else "[embedded: uri]"; ToolUse as
+// "[tool_use: name]"; ToolResult as "[tool_result: id]"; Reasoning as
+// "[reasoning]"; Raw as "[raw: type]").
 // Content holds decoded items as Content variants — switch on them with
 // `for c in result.Content { switch c { when Text ... when Image ... } }`.
 type CallToolResult struct {

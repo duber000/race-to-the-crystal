@@ -4,6 +4,7 @@
 package concurrent
 
 import (
+	"fmt"
 	ctxpkg "kukicha.org/stdlib/ctx"
 	"kukicha.org/stdlib/errors"
 	"sync"
@@ -19,11 +20,22 @@ func Parallel(tasks ...func()) {
 	wg.Wait()
 }
 
+// requireLimit enforces the WithLimit family's documented "Panics on
+// limit <= 0" contract. Without the guard, limit == 0 built an unbuffered
+// semaphore whose first send deadlocked, and limit < 0 panicked deep
+// inside Go's makechan with an unactionable message.
+func requireLimit(caller string, limit int) {
+	if limit <= 0 {
+		panic(fmt.Sprintf("%v: limit must be > 0, got %v", caller, limit))
+	}
+}
+
 // ParallelWithLimit executes functions with a maximum concurrency limit.
 // At most `limit` functions run simultaneously. Panics on limit <= 0.
 // Tasks first so an existing task list pipes: tasks |> concurrent.ParallelWithLimit(4)
 // Example: concurrent.ParallelWithLimit(list of func(){task1, task2}, 4)
 func ParallelWithLimit(tasks []func(), limit int) {
+	requireLimit("concurrent.ParallelWithLimit", limit)
 	wg := sync.WaitGroup{}
 	sem := make(chan int, limit)
 	for _, task := range tasks {
@@ -58,6 +70,7 @@ func Map[T any, R any](items []T, fn func(T) R) []R {
 // Pipe form: repos |> concurrent.MapWithLimit(4, r => fetchDetails(r))
 // Example: results := concurrent.MapWithLimit(repos, 4, r => fetchDetails(r))
 func MapWithLimit[T any, R any](items []T, limit int, fn func(T) R) []R {
+	requireLimit("concurrent.MapWithLimit", limit)
 	results := make([]R, len(items))
 	wg := sync.WaitGroup{}
 	sem := make(chan int, limit)
@@ -129,6 +142,7 @@ func MapE[T any, R any](items []T, fn func(T) (R, error)) ([]R, error) {
 // Panics on limit <= 0.
 // Example: results := concurrent.MapEWithLimit(repos, 4, r => buildEntry(r)) onerr return
 func MapEWithLimit[T any, R any](items []T, limit int, fn func(T) (R, error)) ([]R, error) {
+	requireLimit("concurrent.MapEWithLimit", limit)
 	results := make([]R, len(items))
 	wg := sync.WaitGroup{}
 	sem := make(chan int, limit)
@@ -324,6 +338,7 @@ func MapCtx[T any, R any](parent ctxpkg.Handle, items []T, fn func(ctxpkg.Handle
 // (results is partially filled). Panics on limit <= 0.
 // Example: results := concurrent.MapCtxWithLimit(ctx, urls, 4, fetch) onerr return
 func MapCtxWithLimit[T any, R any](parent ctxpkg.Handle, items []T, limit int, fn func(ctxpkg.Handle, T) (R, error)) ([]R, error) {
+	requireLimit("concurrent.MapCtxWithLimit", limit)
 	childH := ctxpkg.WithCancel(parent)
 	defer childH.Cancel()
 	results := make([]R, len(items))

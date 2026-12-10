@@ -3,6 +3,7 @@
 package era_test
 
 import (
+	"fmt"
 	ctxpkg "kukicha.org/stdlib/ctx"
 	"kukicha.org/stdlib/llm/era"
 	"kukicha.org/stdlib/shell"
@@ -112,4 +113,18 @@ func TestRunScore(t *testing.T) {
 	score, err := era.RunScore("func main()\n    print(\"hello\")\n", stubMetric)
 	test.AssertNoError(t, err)
 	test.AssertEqual(t, score, 42.0)
+}
+
+func alwaysFailScore(source string) (float64, error) {
+	return 0.0, fmt.Errorf("scorer rejected: %v", source)
+}
+
+// When every candidate (including the baseline) is invalid, Run must not hand
+// back a zero Candidate with a nil error — that silently reads as Source "".
+func TestRunAllInvalidReturnsError(t *testing.T) {
+	task := era.Task{Description: "stub task", Baseline: "BASELINE", Higher: true, Ideas: []string{}}
+	winner, tree, err := era.Run(ctxpkg.Background(), stubAsk, task, alwaysFailScore, 3)
+	test.AssertError(t, err)
+	test.AssertTrue(t, !winner.Valid)
+	test.AssertEqual(t, len(tree), 1)
 }

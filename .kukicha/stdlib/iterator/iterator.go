@@ -23,17 +23,26 @@ func Values[T any](items []T) iter.Seq[T] {
 // has its trailing newline stripped (and the \r of CRLF pairs); the final
 // line without a newline is still yielded. Early exit (break, Take, Nth)
 // stops the read mid-stream, so multi-GB logs can be scanned for one pattern
-// without loading. Errors surface as a zero line with done=true (bufio
-// semantics: treat a zero-length line as end of stream).
-// Example: got := iterator.Lines(reader) |> iterator.Find(isErrorLine)
-func Lines(rd io.Reader) iter.Seq[string] {
-	return func(yield func(string) bool) {
+// without loading. Read failures surface as a terminal pair — an empty line
+// with a non-nil error, after which the sequence ends; a line longer than
+// the 8 MiB buffer surfaces as bufio.ErrTooLong there instead of silently
+// truncating the stream. Handle the error pair with `onerr` or an explicit
+// check: a nil-error zero line mid-stream never occurs.
+// Example: for line, lineErr in iterator.Lines(reader)
+//
+//	if lineErr isnt empty
+//	    break
+func Lines(rd io.Reader) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
 		scanner := bufio.NewScanner(rd)
 		scanner.Buffer([]byte{}, 8*1024*1024)
 		for scanner.Scan() {
-			if !yield(scanner.Text()) {
+			if !yield(scanner.Text(), nil) {
 				return
 			}
+		}
+		if scanner.Err() != nil {
+			yield("", scanner.Err())
 		}
 	}
 }
@@ -281,12 +290,13 @@ func Nth[T any](seq iter.Seq[T], n int) (T, error) {
 }
 
 // NthOr returns the n-th element (zero-based) of the sequence, or
-// defaultValue when the sequence ends first or n is negative.
-// Never fails — the FindOr-style absence-is-fine form of Nth.
+// defaultValue when the sequence ends first — the absence-is-fine form of
+// Nth. n < 0 is a caller bug and panics (matching random.Choice's stance),
+// so the default applies to absence only.
 // Example: got := iterator.Values(items) |> iterator.NthOr(2, -1)
 func NthOr[T any](seq iter.Seq[T], n int, defaultValue T) T {
 	if n < 0 {
-		return defaultValue
+		panic(fmt.Sprintf("n is negative: %v", n))
 	}
 	i := 0
 	for item := range seq {

@@ -26,7 +26,9 @@ import (
 // passed (the key's failure log is cleared); CircuitOpen means the budget for
 // this key was exhausted before fn was invoked — nothing ran this call;
 // Failed means fn ran but every attempt errored, Err carries the last error,
-// and the failure is recorded against the key. Circuit state and operation
+// and the failure is recorded against the key — recording is DoBudget's
+// behavior; DoBudgetCtx's cancellation arm returns Failed without recording
+// (the caller pulled the plug). Circuit state and operation
 // outcome are distinct arms so callers branch exhaustively instead of
 // matching an error sentinel with errors.Is.
 type BudgetResult interface{ isBudgetResult() }
@@ -115,8 +117,9 @@ func DoBudget(b Budget, cfg Config, fn func() error) BudgetResult {
 // cancelled or its deadline passes. A context cancellation or deadline
 // exhaustion is returned as Failed{Err} but is NOT recorded against the
 // budget — the caller pulled the plug, the workload didn't fail. (An fn
-// that itself returns the context's error is indistinguishable and will be
-// recorded.)
+// whose error compares equal to the context's error — e.g. returning
+// ctx.Err() itself — is indistinguishable from cancellation and likewise
+// is not recorded.)
 // The handle type is inferred, so inline lambdas work:
 //
 //	retry.DoBudgetCtx(budget, h, cfg, (h) => pollOnce(h))

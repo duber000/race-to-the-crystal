@@ -5,11 +5,13 @@ package http_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"kukicha.org/stdlib/html"
 	httphelper "kukicha.org/stdlib/http"
 	kukistring "kukicha.org/stdlib/string"
+	"kukicha.org/stdlib/test"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1135,4 +1137,53 @@ func TestReadBodyLimitPlusOneRejected(t *testing.T) {
 		}
 	})
 	handler.ServeHTTP(httptest.NewRecorder(), rawReq)
+}
+
+// failResponseWriter rejects every write, the disconnected-client shape the
+// Text/HTML write terminals must surface instead of reporting success.
+type failResponseWriter struct {
+	hdr http.Header
+}
+
+func (w *failResponseWriter) Header() http.Header {
+	if w.hdr == nil {
+		w.hdr = make(http.Header)
+	}
+	return w.hdr
+}
+
+func (w *failResponseWriter) Write(p []byte) (int, error) {
+	return 0, errors.New("client went away")
+}
+
+func (w *failResponseWriter) WriteHeader(status int) {
+}
+
+func TestTextWriteErrorPropagates(t *testing.T) {
+	var writeErr error
+	handler := httphelper.Handler(func(res httphelper.Response, _req httphelper.Request) {
+		writeErr = res.Text("hello")
+	})
+	handler.ServeHTTP(&failResponseWriter{}, httptest.NewRequest("GET", "/", nil))
+	test.AssertError(t, writeErr, "a failed response write must surface, not report success")
+}
+
+// A truncated JSON body is a decode failure, not an "empty body" — the 400
+// reason must not relabel truncation as absence.
+type truncUser struct {
+	name string
+}
+
+func TestReadJSONTruncatedBodyIsNotReportedEmpty(t *testing.T) {
+	var bodyErr error
+	handler := httphelper.Handler(func(res httphelper.Response, req httphelper.Request) {
+		user, jerr := req.ReadJSON[truncUser]()
+		bodyErr = jerr
+		_ = res.Text(user.name)
+	})
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"name":`)))
+	test.AssertError(t, bodyErr)
+	if kukistring.Contains(bodyErr.Error(), "empty") {
+		t.Errorf("truncated body was relabeled as empty: %v", bodyErr)
+	}
 }

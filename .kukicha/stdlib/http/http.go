@@ -853,31 +853,31 @@ func (res Response) JSONProblem(title string, detail string, status Status) erro
 // Text writes a plain text response with status 200.
 func (res Response) Text(content string) error {
 	res.raw.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(res.raw, content)
-	return nil
+	_, werr := io.WriteString(res.raw, content)
+	return werr
 }
 
 // TextStatus writes a plain text response with a custom status code.
 func (res Response) TextStatus(content string, status Status) error {
 	res.raw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	res.raw.WriteHeader(int(status))
-	io.WriteString(res.raw, content)
-	return nil
+	_, werr := io.WriteString(res.raw, content)
+	return werr
 }
 
 // HTML writes an HTML response with status 200.
 // WARNING: content is written verbatim — use SafeHTML for untrusted input.
 func (res Response) HTML(content string) error {
 	res.raw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(res.raw, content)
-	return nil
+	_, werr := io.WriteString(res.raw, content)
+	return werr
 }
 
 // SafeHTML writes an HTML response after escaping content.
 func (res Response) SafeHTML(content string) error {
 	res.raw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(res.raw, html.EscapeString(content))
-	return nil
+	_, werr := io.WriteString(res.raw, html.EscapeString(content))
+	return werr
 }
 
 // WriteHTML renders an html.Fragment to the response with text/html headers
@@ -972,16 +972,16 @@ func (req Request) IsJSON() bool {
 	return kukistring.HasPrefix(kukistring.ToLower(ct), ContentJSON)
 }
 
-// isBodyEmptyError reports whether err indicates an empty body or stream end.
+// isBodyEmptyError reports whether err indicates an empty body. The json
+// decoder surfaces an empty stream as io.EOF or io.ErrUnexpectedEOF
+// ("jsontext: unexpected EOF" — zero bytes were read); matching is by
+// errors.Is, never by message text. A truncated body produces a different
+// decode error, which the caller keeps as the real failure.
 func isBodyEmptyError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return true
-	}
-	s := fmt.Sprintf("%v", err)
-	return kukistring.Contains(s, "EOF")
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // ReadJSON reads the request body as JSON and decodes it into T.
@@ -1303,7 +1303,9 @@ func (req Request) GetQueryParam(key string) string {
 	return req.raw.URL.Query().Get(key)
 }
 
-// GetQueryParamOr returns a query parameter value, or default if not present.
+// GetQueryParamOr returns a query parameter value, or default if the
+// parameter is not present or sent empty (matching the typed Get*Or
+// siblings, which treat an empty value as unset).
 func (req Request) GetQueryParamOr(key string, defaultValue string) string {
 	return kukistring.Or(req.raw.URL.Query().Get(key), defaultValue)
 }
@@ -1379,7 +1381,8 @@ func (req Request) GetHeader(key string) string {
 	return req.raw.Header.Get(key)
 }
 
-// GetHeaderOr returns a header value, or default if not present.
+// GetHeaderOr returns a header value, or default if the header is not
+// present or sent empty.
 func (req Request) GetHeaderOr(key string, defaultValue string) string {
 	return kukistring.Or(req.raw.Header.Get(key), defaultValue)
 }

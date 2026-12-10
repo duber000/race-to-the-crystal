@@ -10,7 +10,7 @@
 //	if p.Match(text)
 //	    print("contains a number")
 //
-//	groups := regex.MustCompile(`^(v?)(\d+\.`).FindGroups("v42")
+//	groups := regex.MustCompile(`^(v?)(\d+)$`).FindGroups("v42")
 //
 //	cleaned := regex.MustCompile(`\s+`).Replace("too   many   spaces", " ")
 package regex

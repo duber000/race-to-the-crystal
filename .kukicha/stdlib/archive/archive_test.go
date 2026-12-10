@@ -4,6 +4,7 @@
 package archive_test
 
 import (
+	"fmt"
 	"kukicha.org/stdlib/archive"
 	"kukicha.org/stdlib/files"
 	strpkg "kukicha.org/stdlib/string"
@@ -392,4 +393,41 @@ func TestErrEntryNotFound(t *testing.T) {
 	_, err := archive.ReadEntry(p, "missing.txt")
 	test.AssertErrorIs(t, err, archive.ErrEntryNotFound)
 	test.AssertTrue(t, strpkg.Contains(err.Error(), "missing.txt"))
+}
+
+// --- TestWriteTarGzSkipsSymlinks ---
+// Regression (contract audit bd-1c4d9f762040): writeTarDir used to write the
+// tar header before the not-IsRegular skip, so a symlink landed in the
+// archive as a TypeSymlink entry with an empty Linkname. The skip must happen
+// before any header is written — "non-regular files are silently skipped".
+func TestWriteTarGzSkipsSymlinks(t *testing.T) {
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "src")
+	err_43 := files.MkDirAll(src)
+	if err_43 != nil {
+		t.Fatalf("mkdir src: %v", err_43)
+		return
+	}
+	writeFixture(t, src, "real.txt", "real body")
+	err_44 := os.Symlink("real.txt", filepath.Join(src, "link.txt"))
+	if err_44 != nil {
+		t.Fatalf("symlink: %v", err_44)
+		return
+	}
+	archivePath := filepath.Join(tmp, "out.tar.gz")
+	err_45 := archive.WriteTarGz(archivePath, src)
+	if err_45 != nil {
+		t.Fatalf("WriteTarGz: %v", err_45)
+		return
+	}
+	entries, err_46 := archive.List(archivePath)
+	if err_46 != nil {
+		t.Fatalf("List: %v", err_46)
+		return
+	}
+	for _, e := range entries {
+		test.AssertFalse(t, e.Name == "link.txt", fmt.Sprintf("symlink entry leaked into archive: %v", e.Name))
+	}
+	test.AssertTrue(t, archive.EntryExists(archivePath, "real.txt"))
+	test.AssertFalse(t, archive.EntryExists(archivePath, "link.txt"))
 }

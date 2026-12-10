@@ -8,6 +8,7 @@ import "testing"
 
 # The destinations offered to whichever token stands on a cell, keyed "x,y".
 # The wire list is untyped (`any`), so it is walked one level at a time.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func offeredDestinations(actions: any, x: int, y: int) list of string
     result := empty list of string
     if actions is list of JSONMap as items
@@ -24,6 +25,7 @@ func offeredDestinations(actions: any, x: int, y: int) list of string
     return result
 
 # The crystal's charge map as a wire state reports it.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func wireCharge(state: APIResponse) map of string to int
     crystalVal := state.data["crystal"]
     if crystalVal is gamepkg.StateDict as crystal
@@ -55,7 +57,7 @@ func TestSeatedPlayerGetsTheirOwnMaskedView(t: reference testing.T)
 
     state := g.http.HandleGetState(g.gameId, "Bearer " + g.hostToken)
     test.AssertTrue(t, state.success)
-    test.AssertEqual(t, maps.StringOr(state.data, "perspective_player_id", ""), "player_0")
+    test.AssertEqual(t, maps.StringOr(state.data, "perspective_player_id", "") onerr "", "player_0")
 
     charge := wireCharge(state)
     test.AssertEqual(t, len(charge), 1)
@@ -66,11 +68,11 @@ func TestSpectatorSeesASeatButGetsNoActions(t: reference testing.T)
     g := newStartedGame(t)
     spectated := g.http.HandleSpectate(g.gameId, JSONMap{"follow": "player_0"}, "127.0.0.3")
     test.AssertTrue(t, spectated.success)
-    token := maps.StringOr(spectated.data, "token", "")
+    token := maps.StringOr(spectated.data, "token", "") onerr ""
 
     state := g.http.HandleGetState(g.gameId, "Bearer " + token)
     test.AssertTrue(t, state.success)
-    test.AssertEqual(t, maps.StringOr(state.data, "perspective_player_id", ""), "player_0")
+    test.AssertEqual(t, maps.StringOr(state.data, "perspective_player_id", "") onerr "", "player_0")
 
     actions := g.http.HandleGetActions(g.gameId, "Bearer " + token)
     test.AssertFalse(t, actions.success)
@@ -78,6 +80,7 @@ func TestSpectatorSeesASeatButGetsNoActions(t: reference testing.T)
 # The state a seat polls carries that seat's legal actions when it is
 # their turn -- the same fogged list /actions serves -- so no client has to
 # recompute the rules. The seat whose turn it is not gets no list.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func TestStateCarriesLegalActionsForTheCurrentPlayer(t: reference testing.T)
     g := newStartedGame(t)
 

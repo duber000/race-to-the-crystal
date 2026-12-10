@@ -17,6 +17,7 @@ func newObjectiveGame() reference GameState
     return reference of gs
 
 # The generator dict at an index.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func generatorDict(state: StateDict, index: int) StateDict
     gensVal := state["generators"]
     if gensVal is list of StateDict as gens

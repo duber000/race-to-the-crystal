@@ -249,6 +249,9 @@ func ToMap[T any, K comparable, V any](items []T, keyFunc func(T) K, valueFunc f
 // Get returns the element at index, or an error if out of bounds
 // Supports negative indexing: -1 is last element, -2 is second to last, etc.
 // Example: item := slice.Get(items, 5) onerr return
+// Deprecated: a list access cannot fail — the error lane only ever reports
+// absence (empty slice, missing index), which or-vs-onerr treats as an
+// expected condition for the *Or companion.
 func Get[T any](items []T, index int) (T, error) {
 	length := len(items)
 	if length == 0 {
@@ -287,6 +290,8 @@ func GetOr[T any](items []T, index int, defaultValue T) T {
 
 // First returns the first element, or an error if empty
 // Example: first := slice.First(items) onerr return
+// Deprecated: the only failure is an empty slice — expected absence, which
+// or-vs-onerr assigns to the *Or companion.
 func First[T any](items []T) (T, error) {
 	if len(items) == 0 {
 		var _zero0 T
@@ -307,6 +312,8 @@ func FirstOr[T any](items []T, defaultValue T) T {
 
 // Last returns the last element, or an error if empty
 // Example: last := slice.Last(items) onerr return
+// Deprecated: the only failure is an empty slice — expected absence, which
+// or-vs-onerr assigns to the *Or companion.
 func Last[T any](items []T) (T, error) {
 	if len(items) == 0 {
 		var _zero0 T
@@ -327,6 +334,9 @@ func LastOr[T any](items []T, defaultValue T) T {
 
 // Find returns the first element matching the predicate, or error if not found
 // Example: user := slice.Find(users, func(u) { return u.Active }) onerr return
+// Deprecated: a filtered lookup over an in-memory list cannot fail — the
+// error lane only ever reports no-match, which or-vs-onerr treats as
+// expected absence for the *Or companion.
 func Find[T any](items []T, predicate func(T) bool) (T, error) {
 	for _, item := range items {
 		if predicate(item) {
@@ -401,6 +411,8 @@ func Flatten[T any](slices [][]T) []T {
 
 // FindLast returns the last element matching the predicate, or error if not found
 // Example: user := slice.FindLast(users, func(u) { return u.Active }) onerr return
+// Deprecated: the error lane only ever reports no-match — expected absence,
+// which or-vs-onerr assigns to the *Or companion.
 func FindLast[T any](items []T, predicate func(T) bool) (T, error) {
 	if len(items) == 0 {
 		var _zero0 T
@@ -480,6 +492,8 @@ func Sum[T cmp.Ordered](items []T) T {
 
 // Min returns the smallest element, or an error if empty
 // Example: lowest := slice.Min(scores) onerr return
+// Deprecated: the only failure is an empty slice — expected absence, which
+// or-vs-onerr assigns to the *Or companion.
 func Min[T cmp.Ordered](items []T) (T, error) {
 	if len(items) == 0 {
 		var _zero0 T
@@ -496,6 +510,8 @@ func Min[T cmp.Ordered](items []T) (T, error) {
 
 // Max returns the largest element, or an error if empty
 // Example: highest := slice.Max(scores) onerr return
+// Deprecated: the only failure is an empty slice — expected absence, which
+// or-vs-onerr assigns to the *Or companion.
 func Max[T cmp.Ordered](items []T) (T, error) {
 	if len(items) == 0 {
 		var _zero0 T
@@ -513,6 +529,8 @@ func Max[T cmp.Ordered](items []T) (T, error) {
 // Average returns the arithmetic mean of a float64 slice, or an error if empty
 // Constrained to float64 because integer division would silently truncate
 // Example: avg := slice.Average(latencies) onerr return
+// Deprecated: the only failure is an empty slice — expected absence, which
+// or-vs-onerr assigns to the *Or companion.
 func Average(items []float64) (float64, error) {
 	if len(items) == 0 {
 		return 0.0, errors.New("cannot take average of empty slice")

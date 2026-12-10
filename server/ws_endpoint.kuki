@@ -208,7 +208,9 @@ func HandleWebSocket on ep: reference WebSocketEndpoint(response: httphelper.Res
     # cap and lock every live player out. The read deadline closes it unless
     # something arrives in time -- any frame, or the pong a browser sends
     # automatically in answer to the server's ping.
-    conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT)) onerr discard
+    var readDeadlineErr: error = conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT))
+    if readDeadlineErr isnt empty
+        log.Debug("WebSocket read deadline not set: {readDeadlineErr}")
     conn.SetPongHandler((_data: string) =>
         return conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT))
     )
@@ -240,7 +242,9 @@ func HandleWebSocket on ep: reference WebSocketEndpoint(response: httphelper.Res
         if readErr isnt empty
             break
         # Any frame is proof of life, the same as a pong.
-        conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT)) onerr discard
+        var frameDeadlineErr: error = conn.SetReadDeadline(time.Now().Add(WS_PONG_WAIT))
+        if frameDeadlineErr isnt empty
+            break
         ep.handleClientMessage(clientId, raw as string)
     close stopPings
     ep.httpHandler.rateLimiter.ReleaseWsConnection(ip)

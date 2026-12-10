@@ -327,8 +327,8 @@ func IsBlank(s string) bool {
 
 // Or returns s when non-empty, otherwise defaultValue. Use it to render
 // placeholders like "<none>" or "n/a" without inline ternaries.
-// Mirrors Python's `s or default`, JS's `s ?? default`, and Go 1.22's
-// `cmp.Or(s, default)`.
+// Mirrors Python's `s or default` and Go 1.22's `cmp.Or(s, default)`.
+// (Not JS's `s ?? default` — nullish coalescing keeps an empty string.)
 func Or(s string, defaultValue string) string {
 	if s == "" {
 		return defaultValue

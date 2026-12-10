@@ -198,15 +198,6 @@ func AsMap(v any) (map[string]any, error) {
 	return nil, goerrors.New("cannot convert to map")
 }
 
-// AsMapOr converts an untyped value to a map of string to any, or returns defaultValue on failure.
-func AsMapOr(v any, defaultValue map[string]any) map[string]any {
-	m, err := AsMap(v)
-	if err != nil {
-		return defaultValue
-	}
-	return m
-}
-
 // AsList converts an untyped value to a list of any.
 // Supports list of any, as well as slices or arrays of any element type.
 func AsList(v any) ([]any, error) {
@@ -227,15 +218,6 @@ func AsList(v any) ([]any, error) {
 		return result, nil
 	}
 	return []any{}, goerrors.New("cannot convert to list")
-}
-
-// AsListOr converts an untyped value to a list of any, or returns defaultValue on failure.
-func AsListOr(v any, defaultValue []any) []any {
-	arr, err := AsList(v)
-	if err != nil {
-		return defaultValue
-	}
-	return arr
 }
 
 // String returns m[key] as a string, or an error if key is absent or not convertible to string.
@@ -264,13 +246,15 @@ func String(m map[string]any, key string) (string, error) {
 	return "", fmt.Errorf("key '%v' cannot be converted to string", key)
 }
 
-// StringOr returns m[key] as a string, or defaultValue if key is absent or not convertible to string.
-func StringOr(m map[string]any, key string, defaultValue string) string {
-	s, err := String(m, key)
-	if err != nil {
-		return defaultValue
+// StringOr returns m[key] as a string, defaulting only when the key is
+// absent. A present value that cannot convert to string is a configuration
+// error and propagates (mirrors env.GetIntOr's absence-vs-malformed split).
+func StringOr(m map[string]any, key string, defaultValue string) (string, error) {
+	_, ok := m[key]
+	if !ok {
+		return defaultValue, nil
 	}
-	return s
+	return String(m, key)
 }
 
 // Int returns m[key] as an int, or an error if key is absent or not convertible to int.
@@ -282,13 +266,15 @@ func Int(m map[string]any, key string) (int, error) {
 	return cast.ToInt(v)
 }
 
-// IntOr returns m[key] as an int, or defaultValue if key is absent or not convertible to int.
-func IntOr(m map[string]any, key string, defaultValue int) int {
-	n, err := Int(m, key)
-	if err != nil {
-		return defaultValue
+// IntOr returns m[key] as an int, defaulting only when the key is absent.
+// A present value that cannot convert to int is a configuration error and
+// propagates (mirrors env.GetIntOr).
+func IntOr(m map[string]any, key string, defaultValue int) (int, error) {
+	_, ok := m[key]
+	if !ok {
+		return defaultValue, nil
 	}
-	return n
+	return Int(m, key)
 }
 
 // Float returns m[key] as a float64, or an error if key is absent or not convertible to float64.
@@ -300,13 +286,15 @@ func Float(m map[string]any, key string) (float64, error) {
 	return cast.ToFloat64(v)
 }
 
-// FloatOr returns m[key] as a float64, or defaultValue if key is absent or not convertible to float64.
-func FloatOr(m map[string]any, key string, defaultValue float64) float64 {
-	f, err := Float(m, key)
-	if err != nil {
-		return defaultValue
+// FloatOr returns m[key] as a float64, defaulting only when the key is
+// absent. A present value that cannot convert to float64 is a
+// configuration error and propagates (mirrors env.GetIntOr).
+func FloatOr(m map[string]any, key string, defaultValue float64) (float64, error) {
+	_, ok := m[key]
+	if !ok {
+		return defaultValue, nil
 	}
-	return f
+	return Float(m, key)
 }
 
 // Float64 is an alias of Float.
@@ -314,8 +302,8 @@ func Float64(m map[string]any, key string) (float64, error) {
 	return Float(m, key)
 }
 
-// Float64Or is an alias of FloatOr.
-func Float64Or(m map[string]any, key string, defaultValue float64) float64 {
+// Float64Or is an alias of FloatOr, sharing its absence-only defaulting.
+func Float64Or(m map[string]any, key string, defaultValue float64) (float64, error) {
 	return FloatOr(m, key, defaultValue)
 }
 
@@ -328,13 +316,15 @@ func Bool(m map[string]any, key string) (bool, error) {
 	return cast.ToBool(v)
 }
 
-// BoolOr returns m[key] as a bool, or defaultValue if key is absent or not convertible to bool.
-func BoolOr(m map[string]any, key string, defaultValue bool) bool {
-	b, err := Bool(m, key)
-	if err != nil {
-		return defaultValue
+// BoolOr returns m[key] as a bool, defaulting only when the key is absent.
+// A present value that cannot convert to bool is a configuration error and
+// propagates (mirrors env.GetBoolOr).
+func BoolOr(m map[string]any, key string, defaultValue bool) (bool, error) {
+	_, ok := m[key]
+	if !ok {
+		return defaultValue, nil
 	}
-	return b
+	return Bool(m, key)
 }
 
 // Map returns m[key] as a nested map of string to any, or an error if key is absent or not a map.
@@ -346,13 +336,15 @@ func Map(m map[string]any, key string) (map[string]any, error) {
 	return AsMap(v)
 }
 
-// MapOr returns m[key] as a nested map of string to any, or defaultValue if key is absent or not a map.
-func MapOr(m map[string]any, key string, defaultValue map[string]any) map[string]any {
-	val, err := Map(m, key)
-	if err != nil {
-		return defaultValue
+// MapOr returns m[key] as a nested map of string to any, defaulting only
+// when the key is absent. A present value that is not a map is a
+// configuration error and propagates (mirrors env.GetIntOr).
+func MapOr(m map[string]any, key string, defaultValue map[string]any) (map[string]any, error) {
+	_, ok := m[key]
+	if !ok {
+		return defaultValue, nil
 	}
-	return val
+	return Map(m, key)
 }
 
 // List returns m[key] as a nested list of any, or an error if key is absent or not a list.
@@ -364,13 +356,15 @@ func List(m map[string]any, key string) ([]any, error) {
 	return AsList(v)
 }
 
-// ListOr returns m[key] as a nested list of any, or defaultValue if key is absent or not a list.
-func ListOr(m map[string]any, key string, defaultValue []any) []any {
-	val, err := List(m, key)
-	if err != nil {
-		return defaultValue
+// ListOr returns m[key] as a nested list of any, defaulting only when the
+// key is absent. A present value that is not a list is a configuration
+// error and propagates (mirrors env.GetIntOr).
+func ListOr(m map[string]any, key string, defaultValue []any) ([]any, error) {
+	_, ok := m[key]
+	if !ok {
+		return defaultValue, nil
 	}
-	return val
+	return List(m, key)
 }
 
 // FrozenMap is a read-only wrapper around a map with value semantics.

@@ -35,6 +35,10 @@ const schemaVersion = 1
 // write-side cost for a large read-side win on multi-million-row logs.
 const defaultCheckpointInterval = 10000
 
+// writerLockStaleNanos is how old a writer-lock row may be before a crashed
+// writer's lock is considered stale and reclaimable (30 seconds).
+const writerLockStaleNanos = 30000000000
+
 // Outcome is the result of an audited action. Done/Escalated/Skipped are
 // caller-emitted terminal arms; Vacuumed is system-emitted by audit.Vacuum
 // to mark a retention cutoff in the hash chain.
@@ -365,7 +369,11 @@ func Record(log Log, event Event) error {
 	}
 	log.state.mu.Lock()
 	defer log.state.mu.Unlock()
-	if !acquireWriterLock(log.state.pool) {
+	lockOK, lockErr := acquireWriterLock(log.state.pool)
+	if lockErr != nil {
+		return lockErr
+	}
+	if !lockOK {
 		return errors.New("audit: writer lock not acquired (another process is writing)")
 	}
 	defer releaseWriterLock(log.state.pool)
@@ -611,7 +619,11 @@ func Vacuum(log Log, before time.Time) error {
 	}
 	log.state.mu.Lock()
 	defer log.state.mu.Unlock()
-	if !acquireWriterLock(log.state.pool) {
+	lockOK, lockErr := acquireWriterLock(log.state.pool)
+	if lockErr != nil {
+		return lockErr
+	}
+	if !lockOK {
 		return errors.New("audit: writer lock not acquired (another process is writing)")
 	}
 	defer releaseWriterLock(log.state.pool)
@@ -702,9 +714,6 @@ func Checkpoint(log Log) error {
 	}
 	log.state.mu.Lock()
 	defer log.state.mu.Unlock()
-	if log.state.lastSeq < 0 {
-		return errors.New("audit: checkpoint: log not initialized")
-	}
 	_, err_35 := db.Exec(log.state.pool, "INSERT OR REPLACE INTO audit_checkpoints (seq, hash, verified_at) VALUES (?, ?, ?)", log.state.lastSeq, log.state.lastHash, time.Now().UnixNano())
 	if err_35 != nil {
 		err_35 = fmt.Errorf("audit: checkpoint: %w", err_35)
@@ -1020,27 +1029,30 @@ func insertGenesis(log Log) error {
 	return nil
 }
 
-// acquireWriterLock takes the DB advisory writer lock. Returns true when
-// acquired; false means another process holds it (caller should retry or fail).
-func acquireWriterLock(pool db.Pool) bool {
+// acquireWriterLock takes the DB advisory writer lock. Returns
+// (true, empty) when acquired; (false, empty) means another live process
+// holds it (caller should retry or fail); a non-nil error is a genuine DB
+// failure and must propagate instead of being mislabeled as contention.
+func acquireWriterLock(pool db.Pool) (bool, error) {
 	res, err := db.Exec(pool, "INSERT OR IGNORE INTO audit_writer_lock (id, locked_at) VALUES (1, ?)", time.Now().UnixNano())
 	if err != nil {
-		return false
+		return false, err
 	}
 	if res > 0 {
-		return true
+		return true, nil
 	}
-	var lockedAt int64
-	row := db.RawDB(pool).QueryRow("SELECT locked_at FROM audit_writer_lock WHERE id = 1")
-	scanErr := row.Scan(&lockedAt)
-	if (scanErr == nil) && time.Now().UnixNano()-lockedAt > 30000000000 {
-		_, _ = db.Exec(pool, "UPDATE audit_writer_lock SET locked_at = ? WHERE id = 1", time.Now().UnixNano())
-		res2, err2 := db.Exec(pool, "INSERT OR IGNORE INTO audit_writer_lock (id, locked_at) VALUES (1, ?)", time.Now().UnixNano())
-		if (err2 == nil) && res2 > 0 {
-			return true
-		}
+	res2, delErr := db.Exec(pool, "DELETE FROM audit_writer_lock WHERE id = 1 AND locked_at < ?", time.Now().UnixNano()-writerLockStaleNanos)
+	if delErr != nil {
+		return false, delErr
 	}
-	return false
+	if res2 == 0 {
+		return false, nil
+	}
+	res3, insertErr := db.Exec(pool, "INSERT OR IGNORE INTO audit_writer_lock (id, locked_at) VALUES (1, ?)", time.Now().UnixNano())
+	if insertErr != nil {
+		return false, insertErr
+	}
+	return res3 > 0, nil
 }
 
 // releaseWriterLock releases the advisory writer lock.
@@ -1054,7 +1066,11 @@ func loadTail(log Log) error {
 	if log.state == nil {
 		return errUninitializedLog
 	}
-	if !acquireWriterLock(log.state.pool) {
+	lockOK, lockErr := acquireWriterLock(log.state.pool)
+	if lockErr != nil {
+		return lockErr
+	}
+	if !lockOK {
 		return errors.New("audit: writer lock not acquired during tail load")
 	}
 	defer releaseWriterLock(log.state.pool)

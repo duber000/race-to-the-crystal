@@ -12,6 +12,7 @@ func newFogGame() reference GameState
     return reference of gs
 
 # The token dict for a token id in a state dict.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func stateToken(state: StateDict, tokenId: int) StateDict
     tokensVal := state["tokens"]
     if tokensVal is map of string to StateDict as tokens
@@ -23,6 +24,7 @@ func stateToken(state: StateDict, tokenId: int) StateDict
 # The state dict's shapes differ per key — "board" is a StateDict but
 # "tokens" is a map of StateDict — so reading the grid back out of it is a
 # type minefield. Test the filter directly instead.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func visibleOccupants(gs: reference GameState, viewer: types.PlayerID, x: int, y: int) list of int
     cells := gs.visibleCells(viewer)
     visibleIds := gs.visibleTokenIds(viewer, cells)
@@ -134,6 +136,7 @@ func TestVisibleTokenIsInCellOccupants(t: reference testing.T)
 
 # The terrain is always visible: it is static, and it is the frame the
 # viewer navigates by.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func TestTerrainIsAlwaysVisible(t: reference testing.T)
     gs := newFogGame()
     state := gs.VisibleStateDict(types.PlayerID("player_0"))
@@ -180,6 +183,7 @@ func TestCrystalOwnershipIsMaskedUntilSeen(t: reference testing.T)
         test.AssertEqual(t, crystal["turns_held"], 2)
 
 # A generator that has fallen is public; who was capturing it is not.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func TestGeneratorOwnershipIsMaskedUntilSeen(t: reference testing.T)
     gs := newFogGame()
     placeToken(gs, types.PlayerID("player_0"), 0, 0, 0)
@@ -300,6 +304,7 @@ func TestMysteryEventOutsideViewIsFiltered(t: reference testing.T)
     test.AssertEqual(t, len(hidden), 0)
 
 # The crystal's charge map, as a state dict reports it.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func crystalCharge(state: StateDict) map of string to int
     crystalVal := state["crystal"]
     if crystalVal is StateDict as crystal
@@ -485,6 +490,7 @@ func destinationsInclude(dests: list of list of int, x: int, y: int) bool
 # The state carries the legal actions of the player whose turn it is, so
 # no client has to recompute the movement rules. It is the fogged list, and
 # for everyone else the key is absent.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func TestVisibleStateCarriesTheCurrentPlayersLegalActions(t: reference testing.T)
     gs := newFogGame()
     placeToken(gs, types.PlayerID("player_0"), 15, 5, 5)

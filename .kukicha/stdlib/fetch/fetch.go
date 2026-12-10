@@ -44,7 +44,8 @@ import (
 // io.LimitReader can cap reads while still delegating Close to the original body.
 // The reader is a LimitReader of limit+1 so callers can detect an oversized
 // body: if the underlying reader yields more than `limit` bytes, the read
-// returns io.ErrUnexpectedEOF via the sentinel below.
+// returns the custom "response body exceeds limit" error below (not an
+// io.ErrUnexpectedEOF sentinel).
 type limitReadCloser struct {
 	r     io.Reader
 	c     io.Closer
@@ -486,8 +487,11 @@ func Trace(req Request) Request {
 
 // OnSuccess sets a target that Do() will automatically decode the response body
 // into when the status code is 2xx. T is the type the body decodes into; pass a
-// reference to a value of that type (use "reference of"). When set, the body is
-// consumed by the decode — Text()/JSON() will return an error afterward. Use
+// reference to a value of that type (use "reference of"). When the response is
+// 2xx, the body is consumed by the decode — Text()/JSON() will return an error
+// afterward. Consumption happens only for the status class each binding
+// handles: OnSuccess decodes 2xx bodies, OnError decodes 4xx/5xx bodies, and a
+// body whose class has no matching binding stays unconsumed. Use
 // OnError alongside to capture 4xx/5xx error bodies into a different type.
 // Example:
 //
@@ -698,8 +702,10 @@ func Do(req Request) (Response, error) {
 
 // finalizeResponse wraps the raw response, copies dump/trace side products onto
 // the Response, then applies success/error binding (auto-decoding the body into
-// the configured target by status code). When binding is active, the body is
-// consumed — Text()/JSON() will error afterward. A success-path (2xx) decode
+// the configured target by status code). When a binding matches the response's
+// status class — successTarget for 2xx, errorTarget for 4xx/5xx — the body is
+// consumed; a body whose class has no matching binding stays unconsumed.
+// A success-path (2xx) decode
 // failure is returned as an error from Do so the caller never mistakes a
 // zero-valued target for a successful decode. An error-path (4xx/5xx) decode
 // failure is stored on Response.DecodeErr for inspection; the status code
@@ -1159,20 +1165,30 @@ func JSON[T any](resp Response) (T, error) {
 	return data, nil
 }
 
-// GetJSON GETs a URL, checks the status, and decodes the body as typed JSON.
-// Example: issues := fetch.GetJSON of list of Issue from url onerr panic "{error}"
-func GetJSON[T any](url string) (T, error) {
-	// pipe step 1: Get(...)
-	pipe_54, err_55 := Get(url)
+// JSON executes the request, checks the status, and decodes the body as typed
+// JSON — the builder-chain equivalent of GetJSON for requests that need
+// headers, auth, a body, or a retry policy. On a 4xx/5xx the body is closed
+// (see CheckStatus) and an error is returned. Call it as a method on the
+// Request (`req.JSON of T()`) or as the last pipe step (`req |> .JSON of T`);
+// the package-level `fetch.JSON of T(resp)` is the Response decoder.
+// Example:
+//
+//	user := fetch.New(url)
+//	    |> fetch.BearerAuth(token)
+//	    |> .JSON of User
+//	    onerr return
+func (req Request) JSON[T any]() (T, error) {
+	// pipe step 1: Do(...)
+	pipe_54, err_55 := Do(req)
 	if err_55 != nil {
-		err_55 = fmt.Errorf("GET request failed: %w", err_55)
+		err_55 = fmt.Errorf("request failed: %w", err_55)
 		var _zero0 T
 		return _zero0, err_55
 	}
 	// pipe step 2: CheckStatus(...)
 	resp, err_57 := CheckStatus(pipe_54)
 	if err_57 != nil {
-		err_57 = fmt.Errorf("GET request failed: %w", err_57)
+		err_57 = fmt.Errorf("request failed: %w", err_57)
 		var _zero0 T
 		return _zero0, err_57
 	}
@@ -1184,9 +1200,41 @@ func GetJSON[T any](url string) (T, error) {
 	data := *new(T)
 	err_58 := json.ReadInto(resp.raw.Body, &data)
 	if err_58 != nil {
-		err_58 = fmt.Errorf("failed to decode json response: %w", err_58)
+		err_58 = fmt.Errorf("failed to decode response json: %w", err_58)
 		var _zero0 T
 		return _zero0, err_58
+	}
+	return data, nil
+}
+
+// GetJSON GETs a URL, checks the status, and decodes the body as typed JSON.
+// Example: issues := fetch.GetJSON of list of Issue from url onerr panic "{error}"
+func GetJSON[T any](url string) (T, error) {
+	// pipe step 1: Get(...)
+	pipe_59, err_60 := Get(url)
+	if err_60 != nil {
+		err_60 = fmt.Errorf("GET request failed: %w", err_60)
+		var _zero0 T
+		return _zero0, err_60
+	}
+	// pipe step 2: CheckStatus(...)
+	resp, err_62 := CheckStatus(pipe_59)
+	if err_62 != nil {
+		err_62 = fmt.Errorf("GET request failed: %w", err_62)
+		var _zero0 T
+		return _zero0, err_62
+	}
+	if resp.raw == nil {
+		var _zero0 T
+		return _zero0, errors.New("response already consumed or empty")
+	}
+	defer resp.raw.Body.Close()
+	data := *new(T)
+	err_63 := json.ReadInto(resp.raw.Body, &data)
+	if err_63 != nil {
+		err_63 = fmt.Errorf("failed to decode json response: %w", err_63)
+		var _zero0 T
+		return _zero0, err_63
 	}
 	return data, nil
 }
@@ -1237,8 +1285,8 @@ type Session struct {
 // NewSession creates a new session with a cookie jar for maintaining state
 // Example: session := fetch.NewSession()
 func NewSession() Session {
-	jar, err_59 := cookiejar.New(nil)
-	if err_59 != nil {
+	jar, err_64 := cookiejar.New(nil)
+	if err_64 != nil {
 		jar = nil
 	}
 	client := http.Client{Jar: jar}
@@ -1278,10 +1326,10 @@ func SessionDo(s Session, req Request) (Response, error) {
 		s.client.Transport = req.transport
 	}
 	s.client.Timeout = time.Duration(req.timeoutNs)
-	httpReq, err_60 := buildHTTPRequest(req)
-	if err_60 != nil {
+	httpReq, err_65 := buildHTTPRequest(req)
+	if err_65 != nil {
 		var _zero0 Response
-		return _zero0, err_60
+		return _zero0, err_65
 	}
 	result := rawResult{}
 	if req.dump {
@@ -1291,10 +1339,10 @@ func SessionDo(s Session, req Request) (Response, error) {
 		traceInfo := &TraceInfo{}
 		httpReq = attachTrace(httpReq, traceInfo)
 		start := time.Now()
-		resp, err_61 := s.client.Do(httpReq)
-		if err_61 != nil {
+		resp, err_66 := s.client.Do(httpReq)
+		if err_66 != nil {
 			var _zero0 Response
-			return _zero0, err_61
+			return _zero0, err_66
 		}
 		traceInfo.TotalTime = time.Since(start)
 		traceInfo.ResponseTime = traceInfo.TotalTime - traceInfo.FirstResponseTime
@@ -1310,10 +1358,10 @@ func SessionDo(s Session, req Request) (Response, error) {
 		result.resp = resp
 		return finalizeResponse(req, result)
 	}
-	resp, err_62 := s.client.Do(httpReq)
-	if err_62 != nil {
+	resp, err_67 := s.client.Do(httpReq)
+	if err_67 != nil {
 		var _zero0 Response
-		return _zero0, err_62
+		return _zero0, err_67
 	}
 	if req.maxBodySize > 0 {
 		resp.Body = &limitReadCloser{r: io.LimitReader(resp.Body, req.maxBodySize+1), c: resp.Body, limit: req.maxBodySize, read: 0}
@@ -1358,9 +1406,9 @@ func DownloadTo(resp Response, box sandbox.Root, path string) error {
 		return errors.New("response already consumed or empty")
 	}
 	defer resp.raw.Body.Close()
-	bodyBytes, err_63 := io.ReadAll(resp.raw.Body)
-	if err_63 != nil {
-		return err_63
+	bodyBytes, err_68 := io.ReadAll(resp.raw.Body)
+	if err_68 != nil {
+		return err_68
 	}
 	return box.WriteString(string(bodyBytes), path)
 }

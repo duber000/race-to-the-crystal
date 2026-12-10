@@ -78,10 +78,24 @@ func OpenExisting(path string) (db.Pool, error) {
 }
 
 // OpenMemory opens an in-memory SQLite database with foreign keys enabled.
-// Data is lost when the pool is closed.
+// The SQLite file::memory: DSN is per-connection, so the pool is pinned to a
+// single connection (SetMaxOpenConns(1)): a second pooled connection would
+// open its own EMPTY database and silently lose every write. The database
+// lives as long as the returned pool — close it and the data is gone.
 // Example: pool := sqlite.OpenMemory() onerr panic "{error}"
 func OpenMemory() (db.Pool, error) {
-	return db.Open("sqlite3", "file::memory:?_pragma=foreign_keys(ON)")
+	pool, err_2 := db.Open("sqlite3", "file::memory:?_pragma=foreign_keys(ON)")
+	if err_2 != nil {
+		var _zero0 db.Pool
+		return _zero0, err_2
+	}
+	rawDB, rawErr := rawPool(pool)
+	if rawErr != nil {
+		_ = db.Close(pool)
+		return db.Pool{}, rawErr
+	}
+	rawDB.SetMaxOpenConns(1)
+	return pool, nil
 }
 
 // OpenWith opens a SQLite database file with custom pragmas layered over
@@ -212,16 +226,16 @@ func SetPragmaBool(pool db.Pool, name string, value bool) error {
 // Example: tables := sqlite.Tables(pool) onerr panic "{error}"
 func Tables(pool db.Pool) ([]string, error) {
 	// pipe step 1: db.Query(...)
-	pipe_2, err_3 := db.Query(pool, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
-	if err_3 != nil {
-		return []string{}, err_3
+	pipe_3, err_4 := db.Query(pool, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+	if err_4 != nil {
+		return []string{}, err_4
 	}
 	// pipe step 2: db.ScanAll(...)
-	pipe_4, err_5 := db.ScanAll[string](pipe_2)
-	if err_5 != nil {
-		return []string{}, err_5
+	pipe_5, err_6 := db.ScanAll[string](pipe_3)
+	if err_6 != nil {
+		return []string{}, err_6
 	}
-	return pipe_4, nil
+	return pipe_5, nil
 }
 
 // TableExists checks whether a table exists in the database.
@@ -259,9 +273,9 @@ func Backup(pool db.Pool, destPath string) error {
 	if err != nil {
 		return err
 	}
-	sqlConn, err_6 := rawDB.Conn(context.Background())
-	if err_6 != nil {
-		return err_6
+	sqlConn, err_7 := rawDB.Conn(context.Background())
+	if err_7 != nil {
+		return err_7
 	}
 	defer sqlConn.Close()
 	return sqlConn.Raw(makeBackupFunc(destPath))
@@ -325,9 +339,9 @@ func Columns(pool db.Pool, table string) ([]Column, error) {
 	if err != nil {
 		return []Column{}, err
 	}
-	rows, err_7 := rawDB.Query(fmt.Sprintf("PRAGMA table_info(%v)", db.QuoteIdentifier(table)))
-	if err_7 != nil {
-		return []Column{}, err_7
+	rows, err_8 := rawDB.Query(fmt.Sprintf("PRAGMA table_info(%v)", db.QuoteIdentifier(table)))
+	if err_8 != nil {
+		return []Column{}, err_8
 	}
 	defer rows.Close()
 	cols := []Column{}
@@ -338,15 +352,15 @@ func Columns(pool db.Pool, table string) ([]Column, error) {
 		notnull := 0
 		defaultVal := sql.NullString{}
 		pk := 0
-		err_8 := rows.Scan(&cid, &name, &colType, &notnull, &defaultVal, &pk)
-		if err_8 != nil {
-			return []Column{}, err_8
+		err_9 := rows.Scan(&cid, &name, &colType, &notnull, &defaultVal, &pk)
+		if err_9 != nil {
+			return []Column{}, err_9
 		}
 		cols = append(cols, Column{CID: cid, Name: name, Type: colType, NotNull: notnull == 1, Default: defaultVal.String, PrimaryKey: pk})
 	}
-	err_9 := rows.Err()
-	if err_9 != nil {
-		return []Column{}, err_9
+	err_10 := rows.Err()
+	if err_10 != nil {
+		return []Column{}, err_10
 	}
 	return cols, nil
 }
@@ -378,9 +392,9 @@ func Indexes(pool db.Pool, table string) ([]Index, error) {
 	if err != nil {
 		return []Index{}, err
 	}
-	idxRows, err_10 := rawDB.Query(fmt.Sprintf("PRAGMA index_list(%v)", db.QuoteIdentifier(table)))
-	if err_10 != nil {
-		return []Index{}, err_10
+	idxRows, err_11 := rawDB.Query(fmt.Sprintf("PRAGMA index_list(%v)", db.QuoteIdentifier(table)))
+	if err_11 != nil {
+		return []Index{}, err_11
 	}
 	metas := []indexMeta{}
 	for idxRows.Next() {
@@ -389,25 +403,25 @@ func Indexes(pool db.Pool, table string) ([]Index, error) {
 		unique := 0
 		origin := ""
 		partial := 0
-		err_11 := idxRows.Scan(&seq, &name, &unique, &origin, &partial)
-		if err_11 != nil {
-			return []Index{}, err_11
+		err_12 := idxRows.Scan(&seq, &name, &unique, &origin, &partial)
+		if err_12 != nil {
+			return []Index{}, err_12
 		}
 		metas = append(metas, indexMeta{name: name, unique: unique == 1})
 	}
-	err_12 := idxRows.Err()
-	if err_12 != nil {
-		return []Index{}, err_12
-	}
-	err_13 := idxRows.Close()
+	err_13 := idxRows.Err()
 	if err_13 != nil {
 		return []Index{}, err_13
 	}
+	err_14 := idxRows.Close()
+	if err_14 != nil {
+		return []Index{}, err_14
+	}
 	idxs := []Index{}
 	for _, meta := range metas {
-		cols, err_14 := indexColumns(rawDB, meta.name)
-		if err_14 != nil {
-			return []Index{}, err_14
+		cols, err_15 := indexColumns(rawDB, meta.name)
+		if err_15 != nil {
+			return []Index{}, err_15
 		}
 		idxs = append(idxs, Index{Name: meta.name, Table: table, Unique: meta.unique, Columns: cols})
 	}
@@ -415,9 +429,9 @@ func Indexes(pool db.Pool, table string) ([]Index, error) {
 }
 
 func indexColumns(rawDB *sql.DB, indexName string) ([]string, error) {
-	colRows, err_15 := rawDB.Query(fmt.Sprintf("PRAGMA index_info(%v)", db.QuoteIdentifier(indexName)))
-	if err_15 != nil {
-		return []string{}, err_15
+	colRows, err_16 := rawDB.Query(fmt.Sprintf("PRAGMA index_info(%v)", db.QuoteIdentifier(indexName)))
+	if err_16 != nil {
+		return []string{}, err_16
 	}
 	defer colRows.Close()
 	cols := []string{}
@@ -425,15 +439,15 @@ func indexColumns(rawDB *sql.DB, indexName string) ([]string, error) {
 		seqno := 0
 		cid := 0
 		colName := sql.NullString{}
-		err_16 := colRows.Scan(&seqno, &cid, &colName)
-		if err_16 != nil {
-			return []string{}, err_16
+		err_17 := colRows.Scan(&seqno, &cid, &colName)
+		if err_17 != nil {
+			return []string{}, err_17
 		}
 		cols = append(cols, colName.String)
 	}
-	err_17 := colRows.Err()
-	if err_17 != nil {
-		return []string{}, err_17
+	err_18 := colRows.Err()
+	if err_18 != nil {
+		return []string{}, err_18
 	}
 	return cols, nil
 }
@@ -451,9 +465,9 @@ func ForeignKeys(pool db.Pool, table string) ([]ForeignKey, error) {
 	if err != nil {
 		return []ForeignKey{}, err
 	}
-	fkRows, err_18 := rawDB.Query(fmt.Sprintf("PRAGMA foreign_key_list(%v)", db.QuoteIdentifier(table)))
-	if err_18 != nil {
-		return []ForeignKey{}, err_18
+	fkRows, err_19 := rawDB.Query(fmt.Sprintf("PRAGMA foreign_key_list(%v)", db.QuoteIdentifier(table)))
+	if err_19 != nil {
+		return []ForeignKey{}, err_19
 	}
 	defer fkRows.Close()
 	fks := []ForeignKey{}
@@ -466,15 +480,15 @@ func ForeignKeys(pool db.Pool, table string) ([]ForeignKey, error) {
 		onUpdate := ""
 		onDelete := ""
 		match := ""
-		err_19 := fkRows.Scan(&id, &seq, &refTable, &fromCol, &toCol, &onUpdate, &onDelete, &match)
-		if err_19 != nil {
-			return []ForeignKey{}, err_19
+		err_20 := fkRows.Scan(&id, &seq, &refTable, &fromCol, &toCol, &onUpdate, &onDelete, &match)
+		if err_20 != nil {
+			return []ForeignKey{}, err_20
 		}
 		fks = append(fks, ForeignKey{ID: id, Seq: seq, Table: refTable, From: fromCol, To: toCol.String, OnUpdate: onUpdate, OnDelete: onDelete})
 	}
-	err_20 := fkRows.Err()
-	if err_20 != nil {
-		return []ForeignKey{}, err_20
+	err_21 := fkRows.Err()
+	if err_21 != nil {
+		return []ForeignKey{}, err_21
 	}
 	return fks, nil
 }
@@ -567,8 +581,9 @@ func DropIndexWithIgnore(pool db.Pool, name string, ignore bool) error {
 
 // BatchExec executes a query for each set of arguments within a single transaction.
 // Returns the total number of rows affected and goerrors.Join of any per-row failures.
-// When any row fails the transaction rolls back; the total reflects rows that were
-// attempted before the first failure.
+// When any row fails the transaction rolls back; the loop still attempts every
+// row, so the total counts each row that succeeded on its own (before the
+// rollback undoes them).
 // Example:
 //
 //	rows := list of list of any{
@@ -756,9 +771,9 @@ func registerScalarFunction(pool db.Pool, name string, nArgs int, sfn sqlite3.Sc
 		return err
 	}
 	rawDB.SetMaxOpenConns(1)
-	sqlConn, err_21 := rawDB.Conn(context.Background())
-	if err_21 != nil {
-		return err_21
+	sqlConn, err_22 := rawDB.Conn(context.Background())
+	if err_22 != nil {
+		return err_22
 	}
 	defer sqlConn.Close()
 	return sqlConn.Raw(makeRegisterFuncCallback(name, nArgs, sfn))
@@ -865,46 +880,46 @@ func blobArgs(args []sqlite3.Value) [][]byte {
 func Dump(pool db.Pool) (string, error) {
 	rawDB := db.RawDB(pool)
 	b := strings.Builder{}
-	schemaRows, err_22 := rawDB.Query("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'view' THEN 2 WHEN 'index' THEN 3 WHEN 'trigger' THEN 4 END")
-	if err_22 != nil {
-		return "", err_22
+	schemaRows, err_23 := rawDB.Query("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'view' THEN 2 WHEN 'index' THEN 3 WHEN 'trigger' THEN 4 END")
+	if err_23 != nil {
+		return "", err_23
 	}
 	defer schemaRows.Close()
 	for schemaRows.Next() {
 		sqlText := ""
-		err_23 := schemaRows.Scan(&sqlText)
-		if err_23 != nil {
-			return "", err_23
+		err_24 := schemaRows.Scan(&sqlText)
+		if err_24 != nil {
+			return "", err_24
 		}
 		b.WriteString(sqlText)
 		b.WriteString(";\n")
 	}
-	err_24 := schemaRows.Err()
-	if err_24 != nil {
-		return "", err_24
-	}
-	tables, err_25 := Tables(pool)
+	err_25 := schemaRows.Err()
 	if err_25 != nil {
 		return "", err_25
 	}
+	tables, err_26 := Tables(pool)
+	if err_26 != nil {
+		return "", err_26
+	}
 	for _, table := range tables {
-		err_26 := dumpTable(rawDB, &b, table)
-		if err_26 != nil {
-			return "", err_26
+		err_27 := dumpTable(rawDB, &b, table)
+		if err_27 != nil {
+			return "", err_27
 		}
 	}
 	return b.String(), nil
 }
 
 func dumpTable(rawDB *sql.DB, b *strings.Builder, table string) error {
-	dataRows, err_27 := rawDB.Query(fmt.Sprintf("SELECT * FROM %v", db.QuoteIdentifier(table)))
-	if err_27 != nil {
-		return err_27
-	}
-	defer dataRows.Close()
-	columns, err_28 := dataRows.Columns()
+	dataRows, err_28 := rawDB.Query(fmt.Sprintf("SELECT * FROM %v", db.QuoteIdentifier(table)))
 	if err_28 != nil {
 		return err_28
+	}
+	defer dataRows.Close()
+	columns, err_29 := dataRows.Columns()
+	if err_29 != nil {
+		return err_29
 	}
 	for dataRows.Next() {
 		values := make([]any, len(columns))
@@ -912,9 +927,9 @@ func dumpTable(rawDB *sql.DB, b *strings.Builder, table string) error {
 		for i := range len(values) {
 			ptrs[i] = &values[i]
 		}
-		err_29 := dataRows.Scan(ptrs...)
-		if err_29 != nil {
-			return err_29
+		err_30 := dataRows.Scan(ptrs...)
+		if err_30 != nil {
+			return err_30
 		}
 		b.WriteString(fmt.Sprintf("INSERT INTO %v VALUES(", db.QuoteIdentifier(table)))
 		for i, v := range values {

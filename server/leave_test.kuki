@@ -36,12 +36,12 @@ func newStartedGame(t: reference testing.T) GameHarness
     }, "127.0.0.1"
     )
     test.AssertTrue(t, host.success)
-    gameId := maps.StringOr(host.data, "game_id", "")
-    hostToken := maps.StringOr(host.data, "token", "")
+    gameId := maps.StringOr(host.data, "game_id", "") onerr ""
+    hostToken := maps.StringOr(host.data, "token", "") onerr ""
     guest := handler.HandleJoinGame(gameId, JSONMap{"player_name": "Bravo"}, "127.0.0.2")
     test.AssertTrue(t, guest.success)
-    guestId := maps.StringOr(guest.data, "player_id", "")
-    guestToken := maps.StringOr(guest.data, "token", "")
+    guestId := maps.StringOr(guest.data, "player_id", "") onerr ""
+    guestToken := maps.StringOr(guest.data, "token", "") onerr ""
     readied := handler.HandleReady(gameId, "Bearer " + hostToken, JSONMap{"ready": true})
     test.AssertTrue(t, readied.success)
     started := handler.HandleStartGame(gameId, "Bearer " + hostToken)
@@ -103,8 +103,8 @@ func TestHTTPLeaveDetachesSpectator(t: reference testing.T)
         return
     spectated := g.http.HandleSpectate(g.gameId, JSONMap{"follow": "player_0"}, "127.0.0.3")
     test.AssertTrue(t, spectated.success)
-    spectatorId := maps.StringOr(spectated.data, "spectator_id", "")
-    spectatorToken := maps.StringOr(spectated.data, "token", "")
+    spectatorId := maps.StringOr(spectated.data, "spectator_id", "") onerr ""
+    spectatorToken := maps.StringOr(spectated.data, "token", "") onerr ""
     test.AssertEqual(t, session.spectators[spectatorId], "player_0")
 
     left := g.http.HandleLeaveGame(g.gameId, "Bearer " + spectatorToken)

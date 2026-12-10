@@ -41,7 +41,7 @@ func StrategyStateFromDict(d: JSONMap) reference GameState
         tid := types.TokenID(cast.ToIntOr(td["id"], keyed))
         tok := Token{
             id: tid,
-            playerId: types.PlayerID(maps.StringOr(td, "player_id", "")),
+            playerId: types.PlayerID(maps.StringOr(td, "player_id", "") onerr ""),
             health: cast.ToIntOr(td["health"], 0),
             maxHealth: cast.ToIntOr(td["max_health"], 0),
             position: wirePosition(td),
@@ -53,7 +53,7 @@ func StrategyStateFromDict(d: JSONMap) reference GameState
     for i, entry in wireEntries(d["generators"])
         gd := entry.dict
         gen := NewGenerator(cast.ToIntOr(gd["id"], i), wirePosition(gd))
-        gen.capturingPlayerId = types.PlayerID(maps.StringOr(gd, "capturing_player_id", ""))
+        gen.capturingPlayerId = types.PlayerID(maps.StringOr(gd, "capturing_player_id", "") onerr "")
         gen.isDisabled = cast.ToBoolOr(gd["is_disabled"], false)
         gs.generators = append(gs.generators, gen)
 
@@ -61,6 +61,9 @@ func StrategyStateFromDict(d: JSONMap) reference GameState
 
 # The dicts inside a wire container, in the container's own order, whichever
 # of the two shapes it has. Anything else is an empty list.
+# The two typed branches cover the in-process VisibleStateDict shape (the
+# typed collections this game builds); the wire shape is map/list of any.
+# kuki:suppress "safety" "typed branches match the in-process VisibleStateDict shape, never JSON-decoded data"
 func wireEntries(v: any) list of WireEntry
     result := empty list of WireEntry
     if v is map of string to StateDict as typed

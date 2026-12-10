@@ -1501,3 +1501,83 @@ func TestIsSet_NewArgs(t *testing.T) {
 	test.AssertTrue(t, cli.IsSet(args, "key"))
 	test.AssertFalse(t, cli.IsSet(args, "missing"))
 }
+
+// TestParsedBoolSpellingsReadBackTrue pins the parse-read-back contract:
+// every bool spelling the parse-time validator certifies as valid must
+// read back true via GetBool. Pre-fix, GetBool matched only a narrow
+// case-sensitive "true"/"1"/"yes" set, so --verbose=on parsed OK but read
+// back false.
+func TestParsedBoolSpellingsReadBackTrue(t *testing.T) {
+	spellings := []string{"on", "TRUE", "Yes", "true", "1"}
+	for _, s := range spellings {
+		t.Run(s, func(t *testing.T) {
+			capture = cli.NewArgs(map[string]string{})
+			app := cli.BoolFlag(cli.New("myapp"), "verbose", "Verbose output", false).Action(remember)
+			err := cli.RunWithArgs(app, []string{"myapp", fmt.Sprintf("--verbose=%v", s)})
+			test.AssertNoError(t, err)
+			test.AssertTrue(t, cli.GetBool(capture, "verbose"))
+		})
+	}
+}
+
+// TestParsedJSONSpellingsEnableJSONMode pins the same contract for the
+// json flag: --json=TRUE parses OK, so IsJSON must report the JSON lane.
+// Pre-fix, IsJSON matched only "true"/"1"/"yes" case-sensitively, silently
+// disabling JSON output for a certified-true value.
+func TestParsedJSONSpellingsEnableJSONMode(t *testing.T) {
+	spellings := []string{"TRUE", "on", "yes", "1", "true"}
+	for _, s := range spellings {
+		t.Run(s, func(t *testing.T) {
+			capture = cli.NewArgs(map[string]string{})
+			app := cli.BoolFlag(cli.New("myapp"), "json", "JSON output", false).Action(remember)
+			err := cli.RunWithArgs(app, []string{"myapp", fmt.Sprintf("--json=%v", s)})
+			test.AssertNoError(t, err)
+			test.AssertTrue(t, cli.IsJSON(capture))
+		})
+	}
+}
+
+// TestGetBoolFalseSpellingsStayFalse pins the negative half of the shared
+// truthiness set: a certified-false value reads back false.
+func TestGetBoolFalseSpellingsStayFalse(t *testing.T) {
+	spellings := []string{"false", "FALSE", "0", "no", "OFF"}
+	for _, s := range spellings {
+		t.Run(s, func(t *testing.T) {
+			args := cli.NewArgs(map[string]string{"verbose": s})
+			test.AssertFalse(t, cli.GetBool(args, "verbose"))
+		})
+	}
+}
+
+// TestUsageErrorJSONAcceptsTruthySpellings pins argvRequestsJSON: the same
+// argv spellings must select the JSON error lane pre-parse. Pre-fix,
+// ["--json=1"] missed the literal allowlist, so the same argv got a JSON
+// runtime error but a plain-text parse error. Captures stdout because the
+// JSON lane prints {"error": reason} there (the plain lane goes to stderr).
+func TestUsageErrorJSONAcceptsTruthySpellings(t *testing.T) {
+	cli.SetExitFunc(func(code int) {
+		exited = code
+	})
+	t.Cleanup(func() {
+		cli.SetExitFunc(nil)
+	})
+	spellings := []string{"--json=1", "--json=yes", "--json=on", "--json=TRUE", "--json"}
+	for _, s := range spellings {
+		t.Run(s, func(t *testing.T) {
+			old := os.Stdout
+			r, w, _ := os.Pipe()
+			os.Stdout = w
+			app := cli.New("myapp")
+			cli.UsageErrorJSON(app, "unknown flag: --nope", []string{"myapp", s})
+			_ = w.Close()
+			os.Stdout = old
+			out, err_1 := io.ReadAll(r)
+			if err_1 != nil {
+				t.Fatalf("reading captured stdout: %v", err_1)
+				out = []byte{}
+			}
+			test.AssertContains(t, string(out), "\"error\"")
+			test.AssertEqual(t, exited, 2)
+		})
+	}
+}

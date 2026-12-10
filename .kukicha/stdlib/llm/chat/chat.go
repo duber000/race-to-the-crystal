@@ -609,8 +609,9 @@ type streamFinal struct {
 // channel of unified `llm.StreamEvent` values plus a `collect` closure that
 // yields the assembled `Completion` (full text + tool calls + finish reason)
 // once the stream finishes. The channel closes when the provider sends
-// [DONE] or an error terminates the stream; pre-stream errors (resolve /
-// network / HTTP 4xx/5xx) surface as a final `llm.Error` event before close.
+// [DONE] or an error terminates the stream; every failure — pre-stream
+// (resolve / network / HTTP 4xx/5xx) and mid-stream (malformed frame,
+// truncation) — surfaces as exactly one final `llm.Error` event before close.
 //
 // Use the channel for the UI fast path (Delta → render incrementally) and
 // the collector for the agent-loop shape that needs the final tool-call
@@ -651,9 +652,6 @@ func SendStream(c Client) (chan llm.StreamEvent, func() (Completion, error)) {
 	c = StreamEvents(c, sink)
 	go func() {
 		comp, sErr := executeStreamRaw(c)
-		if sErr != nil {
-			out <- llm.Error{Message: fmt.Sprintf("%v", sErr)}
-		}
 		close(out)
 		done <- streamFinal{Completion: comp, Err: sErr}
 	}()
@@ -666,16 +664,21 @@ func SendStream(c Client) (chan llm.StreamEvent, func() (Completion, error)) {
 
 // AskJSON adds a user message, executes the request, and decodes the reply into T.
 //
-// For struct targets, JSONMode is forced so the provider returns valid JSON. For
-// string-backed enum targets (Go `type T string`), the bare reply (e.g. "restart")
-// is JSON-quoted before unmarshaling so `ParseT`-equivalent decoding succeeds.
+// Decoding is plain JSON: only JSON-SHAPE failures error. For struct targets,
+// JSONMode is forced so the provider returns valid JSON. For string-backed enum
+// targets (Go `type T string`), the bare reply (e.g. "restart") is JSON-quoted
+// before unmarshaling — but an off-menu value (e.g. "reboot" for a
+// restart|rollback enum) still decodes WITHOUT error into the enum's underlying
+// string, because the generated enum type carries no UnmarshalJSON. Enforce the
+// menu in the caller's lane with the generated Parse<Name> helper.
 //
 // Example:
 //
-//	verdict := chat.New("anthropic:claude-opus-4-7")
+//	v := chat.New("anthropic:claude-opus-4-7")
 //	    |> chat.System("Choose one of: restart, rollback, page_human, ignore.")
 //	    |> chat.AskJSON of Verdict from "workload: {alert.workload}"
 //	    onerr return Verdict.PageHuman, error
+//	verdict := ParseVerdict(v as string) onerr return Verdict.PageHuman, error
 func AskJSON[T any](c Client, prompt string) (T, error) {
 	zero := *new(T)
 	elemType := reflect.TypeOf(zero)
@@ -919,6 +922,16 @@ func executeRaw(c Client) (Completion, error) {
 	return comp, nil
 }
 
+// streamFail emits exactly one llm.Error event through h (when a handler is
+// installed) and returns the matching error, so every stream failure surfaces
+// as a single final Error event no matter which exit path it takes.
+func streamFail(h func(llm.StreamEvent), msg string) (Completion, error) {
+	if h != nil {
+		h(llm.Error{Message: msg})
+	}
+	return Completion{}, fmt.Errorf("%v", msg)
+}
+
 func executeStreamRaw(c Client) (Completion, error) {
 	url := fmt.Sprintf("%v%v", resolveBaseURL(c), resolvePath(c))
 	apiKey := resolveAPIKey(c)
@@ -932,18 +945,20 @@ func executeStreamRaw(c Client) (Completion, error) {
 	if c.retryMaxAttempts > 1 {
 		req = fetch.Retry(req, c.retryMaxAttempts, c.retryDelayMs)
 	}
-	resp, err_5 := fetch.Do(req)
-	if err_5 != nil {
-		var _zero0 Completion
-		return _zero0, err_5
+	resp, netErr := fetch.Do(req)
+	if netErr != nil {
+		if c.eventHandler != nil {
+			c.eventHandler(llm.Error{Message: fmt.Sprintf("network error: %v", netErr)})
+		}
+		return Completion{}, netErr
 	}
 	rawResp := resp.Raw()
 	if rawResp == nil {
-		return Completion{}, errors.New("API response body unavailable")
+		return streamFail(c.eventHandler, "API response body unavailable")
 	}
 	defer rawResp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return Completion{}, fmt.Errorf("API request failed (%v)", resp.StatusCode)
+		return streamFail(c.eventHandler, fmt.Sprintf("API request failed (%v)", resp.StatusCode))
 	}
 	fullContent := ""
 	fullReasoning := ""
@@ -968,12 +983,9 @@ func executeStreamRaw(c Client) (Completion, error) {
 		if kukistring.HasPrefix(line, "data: ") {
 			data := kukistring.TrimPrefix(line, "data: ")
 			chunk := Chunk{}
-			err_6 := json.ParseBytesInto([]byte(data), &chunk)
-			if err_6 != nil {
-				if c.eventHandler != nil {
-					c.eventHandler(llm.Error{Message: fmt.Sprintf("malformed frame: %v", err_6)})
-				}
-				return Completion{}, fmt.Errorf("malformed stream frame: %v", err_6)
+			err_5 := json.ParseBytesInto([]byte(data), &chunk)
+			if err_5 != nil {
+				return streamFail(c.eventHandler, fmt.Sprintf("malformed stream frame: %v", err_5))
 			}
 			if chunk.ID != "" {
 				id = chunk.ID
@@ -1043,16 +1055,13 @@ func executeStreamRaw(c Client) (Completion, error) {
 	}
 	err := scanner.Err()
 	if err != nil {
-		if c.eventHandler != nil {
-			c.eventHandler(llm.Error{Message: fmt.Sprintf("%v", err)})
-		}
-		return Completion{}, fmt.Errorf("%v", err)
+		return streamFail(c.eventHandler, fmt.Sprintf("%v", err))
 	}
 	if !sawDone {
-		return Completion{}, errors.New("stream truncated: missing [DONE]")
+		return streamFail(c.eventHandler, "stream truncated: missing [DONE]")
 	}
 	if !sawFinishReason && (len(fullContent) == 0) && maxIdx == -1 {
-		return Completion{}, errors.New("stream truncated: missing terminal finish_reason")
+		return streamFail(c.eventHandler, "stream truncated: missing terminal finish_reason")
 	}
 	if c.eventHandler != nil {
 		c.eventHandler(llm.Completed{})

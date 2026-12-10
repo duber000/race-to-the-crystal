@@ -161,6 +161,8 @@ func AppendLine(data string, path string) error {
 
 // Exists checks if a file or directory exists
 // Returns true if the path exists, false otherwise
+// A stat error (permission denied, broken symlink target, I/O failure)
+// is treated as not-present and returns false.
 // Example: if files.Exists("config.yaml") ...
 func Exists(path string) bool {
 	_, err_10 := os.Stat(path)
@@ -172,6 +174,8 @@ func Exists(path string) bool {
 
 // IsDir checks if a path is a directory
 // Returns true if the path is a directory, false otherwise
+// A stat error (permission denied, I/O failure) is treated as not-present
+// and returns false.
 // Example: if files.IsDir("src") ...
 func IsDir(path string) bool {
 	info, err_11 := os.Stat(path)
@@ -182,14 +186,17 @@ func IsDir(path string) bool {
 }
 
 // IsFile checks if a path is a regular file
-// Returns true if the path is a file, false otherwise
+// Returns true if the path is a regular file, false otherwise — directories,
+// symlinks, sockets, devices, and FIFOs are all "not a file" here, not just
+// directories. A stat error (permission denied, I/O failure) is treated as
+// not-present and returns false.
 // Example: if files.IsFile("main.go") ...
 func IsFile(path string) bool {
 	info, err_12 := os.Stat(path)
 	if err_12 != nil {
 		return false
 	}
-	return !info.IsDir()
+	return info.Mode().IsRegular()
 }
 
 // List returns a list of file names in the specified directory
@@ -209,8 +216,9 @@ func List(path string) ([]string, error) {
 }
 
 // ListRecursive returns all files recursively under the specified directory
-// Returns a list of absolute file paths and any error that occurred
-// Example: files.ListRecursive("/var/log")
+// Returns paths rooted at the argument (the argument plus each entry's
+// relative path — not absolutized) and any error that occurred
+// Example: files.ListRecursive("src")
 func ListRecursive(path string) ([]string, error) {
 	result := []string{}
 	walkErr := filepath.Walk(path, func(filePath string, info os.FileInfo, err error) error {
@@ -371,17 +379,19 @@ func ListDirs(path string) ([]string, error) {
 }
 
 // ListFiles returns the names of regular files directly under path
-// Skips directories and other non-regular entries (symlinks, devices).
+// Skips directories and other non-regular entries: symlinks (a
+// symlink-to-file DirEntry carries the ModeSymlink type bit, so it is
+// excluded without a stat), devices, sockets, and FIFOs.
 // Example: for f in files.ListFiles("./src") ...
 func ListFiles(path string) ([]string, error) {
-	entries, err_18 := ListEntries(path)
+	entries, err_18 := os.ReadDir(path)
 	if err_18 != nil {
 		return []string{}, err_18
 	}
 	result := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir {
-			result = append(result, entry.Name)
+		if entry.Type().IsRegular() {
+			result = append(result, entry.Name())
 		}
 	}
 	return result, nil
@@ -422,8 +432,9 @@ func Walk(path string) ([]Entry, error) {
 }
 
 // WalkNames streams every path under path, including the root, without stat.
-// Unreadable subdirectories are skipped so a partial walk remains usable.
-// The root is validated upfront; early exit stops the walk immediately.
+// An entry that errors mid-walk skips the remaining entries of its containing
+// directory (for a directory, the whole subtree), so a partial walk remains
+// usable. The root is validated upfront; early exit stops the walk immediately.
 // Example: for path in files.WalkNames("./src") |> iterator.Take(10)
 func WalkNames(path string) (iter.Seq[string], error) {
 	validateErr := validateDirectory(path)
@@ -446,8 +457,9 @@ func WalkNames(path string) (iter.Seq[string], error) {
 
 // WalkEntries streams one Entry for every file and directory under path,
 // including the root, with per-entry Info() called only at yield time.
-// Unreadable subdirectories are skipped so a partial walk remains usable.
-// The root is validated upfront; early exit stops the walk immediately.
+// An entry that errors mid-walk skips the remaining entries of its containing
+// directory (for a directory, the whole subtree), so a partial walk remains
+// usable. The root is validated upfront; early exit stops the walk immediately.
 // Example: for entry in files.WalkEntries("./src") |> iterator.Take(10)
 func WalkEntries(path string) (iter.Seq[Entry], error) {
 	validateErr := validateDirectory(path)
@@ -473,13 +485,15 @@ func WalkEntries(path string) (iter.Seq[Entry], error) {
 }
 
 // Glob expands a shell-style pattern into matching paths.
-// Supports `*` (any chars except `/`), `?` (single char), `[set]` (char class),
-// and `**` (any number of path segments — Go's filepath.Glob does NOT support
-// this on its own, which is the genuine improvement here).
+// Supports `*` (any chars except `/`), `?` (single char), `[set]` and
+// `[!set]` (char class — `!` negates, unlike Go's filepath.Glob which only
+// understands `^`), and `**` (any number of path segments — Go's
+// filepath.Glob does NOT support this on its own, which is the genuine
+// improvement here).
 // Returns matches in lexical order.
 // Example: files.Glob("**/*.kuki") onerr return
 func Glob(pattern string) ([]string, error) {
-	if !kukistring.Contains(pattern, "**") {
+	if !kukistring.Contains(pattern, "**") && !hasNegatedClass(pattern) {
 		return filepath.Glob(pattern)
 	}
 	root := globWalkRoot(pattern)
@@ -495,6 +509,9 @@ func Glob(pattern string) ([]string, error) {
 		if err != nil {
 			return err
 		}
+		if path == root {
+			return nil
+		}
 		if matcher.MatchString(path) {
 			matches = append(matches, path)
 		}
@@ -504,6 +521,33 @@ func Glob(pattern string) ([]string, error) {
 		return nil, walkErr
 	}
 	return matches, nil
+}
+
+// hasNegatedClass reports whether pattern contains a `[!...]` shell
+// character class. Go's filepath.Match understands only `[^...]` negation
+// (it reads `!` as a literal member), so patterns using the shell's `!`
+// form take the compiled-matcher path instead of filepath.Glob.
+func hasNegatedClass(pattern string) bool {
+	runes := []byte(pattern)
+	i := 0
+	for i < len(runes) {
+		if string(runes[i]) == "[" && i+1 < len(runes) && string(runes[i+1]) == "!" {
+			{
+				_jStart, _jEnd := i+2, len(runes)
+				_jStep := _jStart + 1 - _jStart
+				if _jStart > _jEnd {
+					_jStep = -_jStep
+				}
+				for j := _jStart; j != _jEnd; j += _jStep {
+					if string(runes[j]) == "]" {
+						return true
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return false
 }
 
 // globWalkRoot returns the longest literal prefix of pattern (up to but not
@@ -523,6 +567,8 @@ func globWalkRoot(pattern string) string {
 // compileGlob converts a shell-style pattern into an anchored regex.
 // `**/` matches zero or more path segments; `**` alone matches any chars;
 // `*` matches any chars except `/`; `?` matches one non-slash char.
+// Shell bracket classes are translated (`[!x]` becomes the regex `[^x]` —
+// the leading `!` negation is the one filepath.Glob cannot express).
 func compileGlob(pattern string) (*regexp.Regexp, error) {
 	builder := strings.Builder{}
 	builder.WriteString("^")
@@ -546,6 +592,49 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 		} else if c == "?" {
 			builder.WriteString("[^/]")
 			i += 1
+		} else if c == "[" {
+			closeIdx := -1
+			{
+				_jStart, _jEnd := i+1, len(runes)
+				_jStep := _jStart + 1 - _jStart
+				if _jStart > _jEnd {
+					_jStep = -_jStep
+				}
+				for j := _jStart; j != _jEnd; j += _jStep {
+					if string(runes[j]) == "]" {
+						closeIdx = j
+						break
+					}
+				}
+			}
+			if closeIdx == -1 {
+				builder.WriteString("\\[")
+				i += 1
+			} else {
+				classStart := i + 1
+				if string(runes[classStart]) == "!" {
+					builder.WriteString("[^")
+					classStart = i + 2
+				} else {
+					builder.WriteString("[")
+				}
+				if classStart < len(runes) && string(runes[classStart]) == "]" {
+					builder.WriteString("\\]")
+					classStart += 1
+				}
+				{
+					_jStart, _jEnd := classStart, closeIdx
+					_jStep := _jStart + 1 - _jStart
+					if _jStart > _jEnd {
+						_jStep = -_jStep
+					}
+					for j := _jStart; j != _jEnd; j += _jStep {
+						builder.WriteString(string(runes[j]))
+					}
+				}
+				builder.WriteString("]")
+				i = closeIdx + 1
+			}
 		} else if c == "." {
 			builder.WriteString("\\.")
 			i += 1
@@ -579,7 +668,9 @@ func DeleteAll(path string) error {
 
 // Copy copies a file from src to dst
 // Creates the destination file if it doesn't exist
-// Returns any error that occurred
+// Returns any error that occurred, including a failure to close the
+// destination — a close error (e.g. a flush failure on a full disk) means
+// the copy did not land and is never reported as success.
 // Example: files.Copy("source.txt", "destination.txt")
 func Copy(src string, dst string) error {
 	sourceFile, err_21 := os.Open(src)
@@ -591,12 +682,12 @@ func Copy(src string, dst string) error {
 	if err_22 != nil {
 		return err_22
 	}
-	defer destFile.Close()
 	_, err := io.Copy(destFile, sourceFile)
 	if err != nil {
+		_ = destFile.Close()
 		return err
 	}
-	return nil
+	return destFile.Close()
 }
 
 // Move moves/renames a file or directory
@@ -639,7 +730,9 @@ func MkDirAll(path string) error {
 
 // TempFile creates a temporary file and returns its path
 // The file will have the specified prefix in its name
-// Returns the file path and any error that occurred
+// Returns the file path and any error that occurred. If closing the
+// freshly created file fails, the path is returned together with the
+// error so the caller can still remove the leaked file.
 // Example: files.TempFile("upload-") |> processFile()
 func TempFile(prefix string) (string, error) {
 	file, err_23 := os.CreateTemp("", prefix)
@@ -647,9 +740,9 @@ func TempFile(prefix string) (string, error) {
 		return "", err_23
 	}
 	path := file.Name()
-	err_24 := file.Close()
-	if err_24 != nil {
-		return "", err_24
+	closeErr := file.Close()
+	if closeErr != nil {
+		return path, closeErr
 	}
 	return path, nil
 }
@@ -671,14 +764,14 @@ func TempDir(prefix string) (string, error) {
 //	dir, cleanup := files.TempDirAuto("build-") onerr return
 //	defer cleanup()
 func TempDirAuto(prefix string) (string, func(), error) {
-	path, err_25 := os.MkdirTemp("", prefix)
-	if err_25 != nil {
-		return "", nil, err_25
+	path, err_24 := os.MkdirTemp("", prefix)
+	if err_24 != nil {
+		return "", nil, err_24
 	}
 	cleanup := func() {
-		err_26 := os.RemoveAll(path)
-		if err_26 != nil {
-			fmt.Fprintf(os.Stderr, "files.TempDirAuto cleanup: %v\n", err_26)
+		err_25 := os.RemoveAll(path)
+		if err_25 != nil {
+			fmt.Fprintf(os.Stderr, "files.TempDirAuto cleanup: %v\n", err_25)
 		}
 	}
 	return path, cleanup, nil
@@ -688,25 +781,27 @@ func TempDirAuto(prefix string) (string, func(), error) {
 // function. Defer the cleanup and the file disappears when the caller
 // returns — the file-shaped partner of TempDirAuto, replacing the manual
 // `defer os.Remove(path)` dance.
+// If closing the freshly created file fails, the path and cleanup function
+// are returned together with the error so the caller can still clean up.
 // Example:
 //
 //	path, cleanup := files.TempFileAuto("upload-") onerr return
 //	defer cleanup()
 func TempFileAuto(prefix string) (string, func(), error) {
-	file, err_27 := os.CreateTemp("", prefix)
-	if err_27 != nil {
-		return "", nil, err_27
+	file, err_26 := os.CreateTemp("", prefix)
+	if err_26 != nil {
+		return "", nil, err_26
 	}
 	path := file.Name()
-	err_28 := file.Close()
-	if err_28 != nil {
-		return "", nil, err_28
-	}
 	cleanup := func() {
-		err_29 := os.Remove(path)
-		if err_29 != nil {
-			fmt.Fprintf(os.Stderr, "files.TempFileAuto cleanup: %v\n", err_29)
+		err_27 := os.Remove(path)
+		if err_27 != nil {
+			fmt.Fprintf(os.Stderr, "files.TempFileAuto cleanup: %v\n", err_27)
 		}
+	}
+	closeErr := file.Close()
+	if closeErr != nil {
+		return path, cleanup, closeErr
 	}
 	return path, cleanup, nil
 }
@@ -715,9 +810,9 @@ func TempFileAuto(prefix string) (string, func(), error) {
 // Returns the size and any error that occurred
 // Example: "large-file.dat" |> files.Size()
 func Size(path string) (int64, error) {
-	info, err_30 := os.Stat(path)
-	if err_30 != nil {
-		return 0, err_30
+	info, err_28 := os.Stat(path)
+	if err_28 != nil {
+		return 0, err_28
 	}
 	return info.Size(), nil
 }
@@ -726,9 +821,9 @@ func Size(path string) (int64, error) {
 // Returns the modification time in seconds since epoch and any error that occurred
 // Example: "document.txt" |> files.ModTime()
 func ModTime(path string) (int64, error) {
-	info, err_31 := os.Stat(path)
-	if err_31 != nil {
-		return 0, err_31
+	info, err_29 := os.Stat(path)
+	if err_29 != nil {
+		return 0, err_29
 	}
 	return info.ModTime().Unix(), nil
 }

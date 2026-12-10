@@ -28,39 +28,40 @@ func NotEmpty(s string) (string, error) {
 	return s, nil
 }
 
-// MinLength checks that a string has at least n characters
+// MinLength checks that a string has at least n bytes (Go's len(s))
 // Example: password |> validate.MinLength(8) onerr return
 func MinLength(s string, n int) (string, error) {
 	if len(s) < n {
-		return s, fmt.Errorf("value must be at least %v characters", n)
+		return s, fmt.Errorf("value must be at least %v bytes", n)
 	}
 	return s, nil
 }
 
-// MaxLength checks that a string has at most n characters
+// MaxLength checks that a string has at most n bytes (Go's len(s))
 // Example: username |> validate.MaxLength(20) onerr return
 func MaxLength(s string, n int) (string, error) {
 	if len(s) > n {
-		return s, fmt.Errorf("value must be at most %v characters", n)
+		return s, fmt.Errorf("value must be at most %v bytes", n)
 	}
 	return s, nil
 }
 
-// Length checks that a string has exactly n characters
+// Length checks that a string has exactly n bytes (Go's len(s))
 // Example: code |> validate.Length(6) onerr return
 func Length(s string, n int) (string, error) {
 	if len(s) != n {
-		return s, fmt.Errorf("value must be exactly %v characters", n)
+		return s, fmt.Errorf("value must be exactly %v bytes", n)
 	}
 	return s, nil
 }
 
-// LengthBetween checks that a string length is between min and max (inclusive)
+// LengthBetween checks that a string's byte length (Go's len(s)) is
+// between min and max (inclusive)
 // Example: bio |> validate.LengthBetween(10, 500) onerr return
 func LengthBetween(s string, min int, max int) (string, error) {
 	length := len(s)
 	if length < min || length > max {
-		return s, fmt.Errorf("value must be between %v and %v characters", min, max)
+		return s, fmt.Errorf("value must be between %v and %v bytes", min, max)
 	}
 	return s, nil
 }

@@ -140,16 +140,21 @@ func TestBase64URLNoPad(t *testing.T) {
 	test.AssertError(t, garbageErr)
 }
 
-// --- TestDecodeOrPeers ---
-func TestDecodeOrPeers(t *testing.T) {
-	fallbackVal := []byte{0x00}
-	got := encoding.HexDecodeOr("deadbeef", fallbackVal)
-	test.AssertEqual(t, got, []byte{0xDE, 0xAD, 0xBE, 0xEF})
-	test.AssertEqual(t, encoding.HexDecodeOr("zzz", fallbackVal), fallbackVal)
-	test.AssertEqual(t, encoding.Base64DecodeOr("!!", fallbackVal), fallbackVal)
-	test.AssertEqual(t, encoding.Base64URLDecodeOr("a+b/", fallbackVal), fallbackVal)
-	test.AssertEqual(t, encoding.Base64URLNoPadDecodeOr("aGk=", fallbackVal), fallbackVal)
-	test.AssertEqual(t, encoding.Base64DecodeOr(encoding.Base64Encode(fallbackVal), fallbackVal), fallbackVal)
-	test.AssertEqual(t, encoding.Base64URLDecodeOr(encoding.Base64URLEncode(fallbackVal), fallbackVal), fallbackVal)
-	test.AssertEqual(t, encoding.Base64URLNoPadDecodeOr(encoding.Base64URLNoPadEncode(fallbackVal), fallbackVal), fallbackVal)
+// --- TestDecodeErrorPropagation ---
+// Malformed input is a genuine decode error, never a default: a decode call
+// has no absence case, so callers observe the error and substitute explicitly.
+func TestDecodeErrorPropagation(t *testing.T) {
+	_, hexErr := encoding.HexDecode("zzz")
+	test.AssertError(t, hexErr)
+	_, b64Err := encoding.Base64Decode("!!")
+	test.AssertError(t, b64Err)
+	_, urlErr := encoding.Base64URLDecode("a+b/")
+	test.AssertError(t, urlErr)
+	_, noPadErr := encoding.Base64URLNoPadDecode("aGk=")
+	test.AssertError(t, noPadErr)
+	decoded, err := encoding.HexDecode("zzz")
+	if err != nil {
+		decoded = []byte{0x00}
+	}
+	test.AssertEqual(t, decoded, []byte{0x00})
 }

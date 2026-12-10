@@ -1182,3 +1182,31 @@ func TestBodyBuilderOrderingBodyThenFormData(t *testing.T) {
 	test.AssertEqual(t, string(recorder.Body()), "form=val")
 	test.AssertEqual(t, recorder.ContentType(), "application/x-www-form-urlencoded")
 }
+
+// --- TestRequestJSON ---
+func TestRequestJSON(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		test.AssertEqual(t, r.Header.Get("Authorization"), "Bearer test-token")
+		test.AssertEqual(t, r.URL.Query().Get("q"), "typed")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"message":"typed","count":7}`))
+	}))
+	defer server.Close()
+	req := fetch.BearerAuth(fetch.New(fmt.Sprintf("%v?q=typed", server.URL)), "test-token")
+	data, err := req.JSON[TestData]()
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, data.Message, "typed")
+	test.AssertEqual(t, data.Count, 7)
+}
+
+// --- TestRequestJSONErrorStatus ---
+func TestRequestJSONErrorStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "nope", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	req := fetch.New(server.URL)
+	_, err := req.JSON[TestData]()
+	test.AssertError(t, err)
+}

@@ -238,3 +238,82 @@ func TestReadLineSharesBufferedStdin(t *testing.T) {
 	test.AssertEqual(t, c, "third")
 	test.AssertTrue(t, (cerr == nil) || kukistring.Contains(fmt.Sprintf("%v", cerr), "EOF"))
 }
+
+// --- ReadAll: non-interactive piped stdin ---
+// ReadAll consumes the whole remaining stream without prompting, preserving
+// bytes bufio may have read ahead during an earlier ReadLine call.
+func TestReadAllConsumesPipedStdin(t *testing.T) {
+	withStdin(t, "first line\nsecond line\nthird line\n")
+	text, err := input.ReadAll()
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, text, "first line\nsecond line\nthird line\n")
+}
+
+// ReadAll shares the prompt reader's look-ahead: a ReadLine before it must not
+// swallow bytes that the all-input read still needs.
+func TestReadAllPreservesBufferedPromptInput(t *testing.T) {
+	withStdin(t, "first\nrest of stream\n")
+	line, lineErr := input.ReadLine("")
+	test.AssertNoError(t, lineErr)
+	test.AssertEqual(t, line, "first")
+	rest, err := input.ReadAll()
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, rest, "rest of stream\n")
+}
+
+func TestReadAllOrReturnsContent(t *testing.T) {
+	withStdin(t, "payload\n")
+	text, err := input.ReadAllOr("fallback")
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, text, "payload\n")
+}
+
+// Absence, not failure: a closed stdin is the only condition ReadAllOr
+// defaults on (mirrors files.ReadStringOr defaulting on a missing file).
+func TestReadAllOrReturnsDefaultWhenStdinClosed(t *testing.T) {
+	r, w, pipeErr := os.Pipe()
+	test.AssertNoError(t, pipeErr)
+	_ = w.Close()
+	_ = r.Close()
+	saved := os.Stdin
+	t.Cleanup(func() {
+		os.Stdin = saved
+	})
+	os.Stdin = r
+	text, err := input.ReadAllOr("fallback")
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, text, "fallback")
+}
+
+// A real read failure must propagate: a directory fd fails every read with
+// EISDIR (not ErrClosed/ErrInvalid), so the default must not apply.
+func TestReadAllOrPropagatesRealReadErrors(t *testing.T) {
+	dir, mkdirErr := os.MkdirTemp("", "input-readallor")
+	test.AssertNoError(t, mkdirErr)
+	r, openErr := os.Open(dir)
+	test.AssertNoError(t, openErr)
+	saved := os.Stdin
+	t.Cleanup(func() {
+		os.Stdin = saved
+		_ = r.Close()
+		_ = os.Remove(dir)
+	})
+	os.Stdin = r
+	_, err := input.ReadAllOr("fallback")
+	test.AssertError(t, err)
+}
+
+// A cancelled Form Choose field reports the package sentinel, so callers
+// can errors.Is it apart from real failures (contract audit).
+func TestFormChooseCancelReturnsErrCanceled(t *testing.T) {
+	r, path := writeTempFile(t, "q\n")
+	defer os.Remove(path)
+	defer r.Close()
+	w := discardWriter(t)
+	f := input.NewForm()
+	f.R = r
+	f.W = w
+	f.Choose("repo", "repo?", []string{"api", "web"})
+	err := f.Run()
+	test.AssertErrorIs(t, err, input.ErrCanceled)
+}

@@ -41,7 +41,7 @@ type SSRFCase struct {
 }
 
 func TestSSRFGuard(t *testing.T) {
-	cases := []SSRFCase{SSRFCase{name: "private IPv4", ip: "10.0.0.5", allowed: false}, SSRFCase{name: "public IPv4", ip: "8.8.8.8", allowed: true}, SSRFCase{name: "loopback IPv6", ip: "::1", allowed: false}, SSRFCase{name: "IPv4-mapped private", ip: "::ffff:10.0.0.1", allowed: false}, SSRFCase{name: "IPv4-mapped public", ip: "::ffff:8.8.8.8", allowed: true}, SSRFCase{name: "6to4 private", ip: "2002:0a00:0001::", allowed: false}, SSRFCase{name: "6to4 public", ip: "2002:0808:0808::", allowed: true}, SSRFCase{name: "Teredo private", ip: "2001:0000:4136:e378:8000:63bf:f5ff:fff0", allowed: false}, SSRFCase{name: "Teredo public", ip: "2001:0000:4136:e378:8000:63bf:f7f7:f7f7", allowed: true}, SSRFCase{name: "NAT64 private", ip: "64:ff9b::10.0.0.1", allowed: false}, SSRFCase{name: "NAT64 public", ip: "64:ff9b::8.8.8.8", allowed: true}, SSRFCase{name: "ISATAP private", ip: "2001:db8::200:5efe:10.0.0.1", allowed: false}, SSRFCase{name: "ISATAP public", ip: "2001:db8::200:5efe:8.8.8.8", allowed: true}, SSRFCase{name: "ISATAP link-local", ip: "fe80::200:5efe:8.8.8.8", allowed: false}}
+	cases := []SSRFCase{SSRFCase{name: "private IPv4", ip: "10.0.0.5", allowed: false}, SSRFCase{name: "public IPv4", ip: "8.8.8.8", allowed: true}, SSRFCase{name: "loopback IPv6", ip: "::1", allowed: false}, SSRFCase{name: "IPv4-mapped private", ip: "::ffff:10.0.0.1", allowed: false}, SSRFCase{name: "IPv4-mapped public", ip: "::ffff:8.8.8.8", allowed: true}, SSRFCase{name: "6to4 private", ip: "2002:0a00:0001::", allowed: false}, SSRFCase{name: "6to4 public", ip: "2002:0808:0808::", allowed: true}, SSRFCase{name: "Teredo private", ip: "2001:0000:4136:e378:8000:63bf:f5ff:fff0", allowed: false}, SSRFCase{name: "Teredo public", ip: "2001:0000:4136:e378:8000:63bf:f7f7:f7f7", allowed: true}, SSRFCase{name: "NAT64 private", ip: "64:ff9b::10.0.0.1", allowed: false}, SSRFCase{name: "NAT64 public", ip: "64:ff9b::8.8.8.8", allowed: true}, SSRFCase{name: "ISATAP private", ip: "2001:1234::200:5efe:10.0.0.1", allowed: false}, SSRFCase{name: "ISATAP public", ip: "2001:1234::200:5efe:8.8.8.8", allowed: true}, SSRFCase{name: "ISATAP link-local", ip: "fe80::200:5efe:8.8.8.8", allowed: false}}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			guard := netguard.NewSSRFGuard()
@@ -106,4 +106,20 @@ func TestWithDialTimeoutBuildsOwnTransport(t *testing.T) {
 	guard := netguard.NewSSRFGuard()
 	slow := netguard.WithDialTimeout(guard, 2*time.Second)
 	test.AssertFalse(t, netguard.HTTPTransport(guard) == netguard.HTTPTransport(slow))
+}
+
+// --- TestSSRFGuardBlocksMulticastAndReserved ---
+type SSRFReservedCase struct {
+	name string
+	ip   string
+}
+
+func TestSSRFGuardBlocksMulticastAndReserved(t *testing.T) {
+	cases := []SSRFReservedCase{SSRFReservedCase{name: "IPv6 multicast ff02::1", ip: "ff02::1"}, SSRFReservedCase{name: "IPv6 multicast ff05::2", ip: "ff05::2"}, SSRFReservedCase{name: "IPv6 documentation 2001:db8::1", ip: "2001:db8::1"}, SSRFReservedCase{name: "IPv4 6to4 relay 192.88.99.1", ip: "192.88.99.1"}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			guard := netguard.NewSSRFGuard()
+			test.AssertFalse(t, netguard.Check(guard, tc.ip))
+		})
+	}
 }

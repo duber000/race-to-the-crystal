@@ -443,7 +443,7 @@ func createSession on gc: reference GameCoordinator(lobby: reference GameLobby) 
     gc.mu.Lock()
     gc.activeGames[gameId] = session
     for info in players
-        pidStr := maps.StringOr(info, "player_id", "")
+        pidStr := maps.StringOr(info, "player_id", "") onerr ""
         if pidStr isnt empty
             gc.playerToGame[pidStr] = gameId
     gc.mu.Unlock()

@@ -316,23 +316,13 @@ func numToInt(v: any) int
     return cast.ToIntOr(v, 0)
 
 func numList(v: any) list of int
-    result := empty list of int
-    if v is list of int as xs
-        return xs
-    if v is list of any as xs
-        for x in xs
-            result = append(result, cast.ToIntOr(x, 0))
-        return result
-    return result
+    return cast.ToInts(v) onerr empty list of int
 
 func numListList(v: any) list of list of int
     result := empty list of list of int
-    if v is list of list of int as xs
-        return xs
     if v is list of any as outer
         for x in outer
             result = append(result, numList(x))
-        return result
     return result
 
 func ActionDictToResponse(d: JSONMap) (ActionResponse, bool)

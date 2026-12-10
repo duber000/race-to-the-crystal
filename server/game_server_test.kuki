@@ -42,8 +42,8 @@ func TestGameServerSharesItsStateAcrossTransports(t: reference testing.T)
     }, "127.0.0.1"
     )
     test.AssertTrue(t, created.success)
-    gameId := maps.StringOr(created.data, "game_id", "")
-    hostToken := maps.StringOr(created.data, "token", "")
+    gameId := maps.StringOr(created.data, "game_id", "") onerr ""
+    hostToken := maps.StringOr(created.data, "token", "") onerr ""
 
     joined := server.httpHandler.HandleJoinGame(gameId, JSONMap{"player_name": "Bravo"}, "127.0.0.2")
     test.AssertTrue(t, joined.success)

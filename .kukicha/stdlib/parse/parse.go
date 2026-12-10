@@ -300,8 +300,11 @@ func JSONLines(data string) []string {
 	return splitNonEmpty(data)
 }
 
-// ValidateYAML parses a YAML string into a typed value, then runs validation if the
-// value satisfies validate.Validatable. A syntax error returns Malformed; a
+// ValidateYAML parses a YAML string into a typed value, then runs the
+// value's complete validation surface through validate.RunTagsDeep —
+// tag-derived checks plus a hand-written Validate, cascading into nested
+// structs (struct slices, nested collections, and map values) carrying
+// their own # kuki:validate surface. A syntax error returns Malformed; a
 // parsed value (with any validation violations) returns Parsed.
 // Example: parse.ValidateYAML of Config from text
 func ValidateYAML[T any](data string) ParseResult[T] {
@@ -490,7 +493,9 @@ func Float64(s string) (float64, error) {
 }
 
 // Float64Or parses a float, returning defaultValue on malformed input.
-// Example: ratio := parse.Float64Or(raw, 1.0)
+// Defaults belong at convenience-input boundaries only: a present-but-malformed
+// env var is a configuration error — read those with env.GetFloat and report it.
+// Example: ratio := parse.Float64Or(os.Getenv("RATIO"), 1.0)
 func Float64Or(s string, defaultValue float64) float64 {
 	f, err_16 := Float64(s)
 	if err_16 != nil {
@@ -507,7 +512,10 @@ func Duration(s string) (datetime.Duration, error) {
 }
 
 // DurationOr parses a duration, returning defaultValue on malformed input.
-// Example: ttl := parse.DurationOr(raw, 30 * time.Second)
+// Defaults belong at convenience-input boundaries only: a present-but-malformed
+// env var is a configuration error — read those with env.GetDuration and
+// report it.
+// Example: ttl := parse.DurationOr(os.Getenv("TTL"), 30 * time.Second)
 func DurationOr(s string, defaultValue datetime.Duration) datetime.Duration {
 	d, err_17 := Duration(s)
 	if err_17 != nil {
@@ -533,7 +541,9 @@ func Bool(s string) (bool, error) {
 }
 
 // BoolOr parses a boolean, returning defaultValue on malformed input.
-// Example: verbose := parse.BoolOr(raw, false)
+// Defaults belong at convenience-input boundaries only: a present-but-malformed
+// env var is a configuration error — read those with env.GetBool and report it.
+// Example: verbose := parse.BoolOr(os.Getenv("VERBOSE"), false)
 func BoolOr(s string, defaultValue bool) bool {
 	b, err_18 := Bool(s)
 	if err_18 != nil {

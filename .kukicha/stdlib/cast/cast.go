@@ -9,11 +9,20 @@
 //	n := value |> cast.ToInt() onerr panic "not a number: {error}"
 //	s := value |> cast.ToString()   # returns "42", never errors
 //	n := cast.ToInt(someAny) onerr panic "not a number: {error}"
+//
+// The To*Or twins (ToIntOr, ToFloat64Or, ToBoolOr) are the stdlib's sanctioned
+// best-effort coercion exception to the absence-only *Or convention: their
+// input is always present, so every default they pay out is a coercion
+// failure, never an absence. Swallowing that failure is the contract — a
+// caller who needs to observe failure uses the To* error-returning forms
+// with onerr.
 package cast
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strconv"
 )
@@ -40,7 +49,9 @@ func ToInt(value any) (int, error) {
 	return 0, errors.New("cannot convert to int")
 }
 
-// ToIntOr converts an untyped value to int, or returns defaultValue if conversion fails.
+// ToIntOr converts an untyped value to int, returning defaultValue when the
+// coercion fails. Best-effort by contract: the input is always present, so
+// the default fires on any coercion failure, not just absence.
 // Pipe form: `v |> cast.ToIntOr(0)` — never fails.
 func ToIntOr(value any, defaultValue int) int {
 	n, err := ToInt(value)
@@ -73,7 +84,9 @@ func ToFloat64(value any) (float64, error) {
 	return 0.0, errors.New("cannot convert to float64")
 }
 
-// ToFloat64Or converts an untyped value to float64, or returns defaultValue if conversion fails.
+// ToFloat64Or converts an untyped value to float64, returning defaultValue
+// when the coercion fails. Best-effort by contract: the input is always
+// present, so the default fires on any coercion failure, not just absence.
 // Pipe form: `v |> cast.ToFloat64Or(1.0)` — never fails.
 func ToFloat64Or(value any, defaultValue float64) float64 {
 	n, err := ToFloat64(value)
@@ -99,7 +112,9 @@ func ToBool(value any) (bool, error) {
 	return false, errors.New("cannot convert to bool")
 }
 
-// ToBoolOr converts an untyped value to bool, or returns defaultValue if conversion fails.
+// ToBoolOr converts an untyped value to bool, returning defaultValue when the
+// coercion fails. Best-effort by contract: the input is always present, so
+// the default fires on any coercion failure, not just absence.
 // Pipe form: `v |> cast.ToBoolOr(false)` — never fails.
 func ToBoolOr(value any, defaultValue bool) bool {
 	b, err := ToBool(value)
@@ -161,4 +176,122 @@ func IsNil(value any) bool {
 func Is[T any](value any) bool {
 	_, ok := value.(T)
 	return ok
+}
+
+// ToInts converts an untyped value — typically the []any of float64 a JSON
+// decoder produces — to a list of int. Each element goes through ToInt, so
+// strings and bools are accepted. A float is accepted only when it is a whole
+// number within int's range: a fractional value would otherwise truncate and
+// an out-of-range one wrap, both silently changing the data — reject either
+// rather than guess. Use ToInt and decide the policy yourself when truncation
+// is what you want.
+// Pipe form: `v |> cast.ToInts() onerr return`
+func ToInts(value any) ([]int, error) {
+	elems, err := anySlice(value)
+	if err != nil {
+		return []int{}, err
+	}
+	out := make([]int, 0, len(elems))
+	for i, elem := range elems {
+		n, cerr := toWholeInt(elem)
+		if cerr != nil {
+			return []int{}, fmt.Errorf("element %v: %v", i, cerr)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// toWholeInt converts one decoded element to int without losing information:
+// strings and bools follow ToInt, a float64 must be integral and within int's
+// range (JSON numbers arrive as float64, and `1e19` or `1.5` have no exact int
+// value), and every other type is rejected with the value named.
+func toWholeInt(elem any) (int, error) {
+	switch v := elem.(type) {
+	case float64:
+		if v != math.Trunc(v) {
+			return 0, fmt.Errorf("cannot convert %v to int without truncating", v)
+		}
+		if v >= math.MaxInt || v <= -math.MaxInt {
+			return 0, fmt.Errorf("%v is outside the range of int", v)
+		}
+		return int(v), nil
+	case string:
+		n, err := ToInt(elem)
+		if err != nil {
+			return 0, fmt.Errorf("cannot convert %v to int", elem)
+		}
+		return n, nil
+	case int, int64, bool:
+		n, err := ToInt(elem)
+		return n, err
+	}
+	return 0, fmt.Errorf("cannot convert %v to int", elem)
+}
+
+// ToList of T converts an untyped value — typically the []any a JSON decoder
+// produces — to a list of T. Elements already of type T pass through; anything
+// else is decoded through a JSON round-trip (marshal the element, unmarshal
+// into T), so nested objects and arrays decode with the usual case-insensitive
+// field matching. Use ToInts when T is int and the source is JSON numbers: it
+// avoids the round-trip and reports per-element errors.
+// Instantiate T explicitly: `ids := cast.ToList of string from value onerr return`
+func ToList[T any](value any) ([]T, error) {
+	elems, err := anySlice(value)
+	if err != nil {
+		return []T{}, err
+	}
+	out := make([]T, 0, len(elems))
+	for i, elem := range elems {
+		item, cerr := toElem[T](elem, i)
+		if cerr != nil {
+			return []T{}, cerr
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// anySlice normalizes the list-shaped inputs: a list of any, or a typed
+// slice/array of any element type (as produced by a JSON decoder into an `any`).
+func anySlice(value any) ([]any, error) {
+	if value == nil || IsNil(value) {
+		return []any{}, errors.New("value is nil, want a list")
+	}
+	if arr, _isOk := value.([]any); _isOk {
+		return arr, nil
+	}
+	rv := reflect.ValueOf(value)
+	k := rv.Kind()
+	if k == reflect.Slice || k == reflect.Array {
+		n := rv.Len()
+		result := make([]any, n)
+		for i := range n {
+			result[i] = rv.Index(i).Interface()
+		}
+		return result, nil
+	}
+	return []any{}, errors.New("cannot convert to list: not a list")
+}
+
+// toElem converts one decoded element to T, preferring a direct type assertion
+// and falling back to a JSON round-trip for structured values.
+func toElem[T any](elem any, index int) (T, error) {
+	zero := *new(T)
+	if elem == nil {
+		return zero, fmt.Errorf("element %v: cannot convert null to a value", index)
+	}
+	if v, ok := elem.(T); ok {
+		return v, nil
+	}
+	data, merr := jsonv2.Marshal(elem)
+	if merr != nil {
+		return zero, fmt.Errorf("element %v: %v", index, merr)
+	}
+	out := *new(T)
+	uerr := jsonv2.Unmarshal(data, &out, jsonv2.MatchCaseInsensitiveNames(true))
+	if uerr != nil {
+		return zero, fmt.Errorf("element %v: %v", index, uerr)
+	}
+	return out, nil
 }

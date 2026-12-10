@@ -89,7 +89,8 @@ func New(headers []string) Table {
 // AddRow appends a row of pre-stringified values to the table and returns the
 // updated table. Cells must already be strings; for rows mixing numbers,
 // bools, or other values use AddRowValues, which stringifies each cell.
-// Rows with fewer columns than headers are padded with "".
+// Rows with fewer columns than headers are padded with "";
+// cells beyond the header count are dropped.
 // Example: t = t |> table.AddRow(list of string{"Alice", "30"})
 func AddRow(t Table, row []string) Table {
 	padded := make([]string, len(t.Headers))

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -730,4 +731,90 @@ func TestSetTimesNoFollow(t *testing.T) {
 	linkInfo, lerr := os.Lstat(linkPath)
 	test.AssertNoError(t, lerr)
 	test.AssertEqual(t, linkInfo.ModTime().Unix(), linkMtime.Unix())
+}
+
+// --- TestIsFile ---
+type IsFileCase struct {
+	name string
+}
+
+func TestIsFile(t *testing.T) {
+	cases := []IsFileCase{IsFileCase{name: "regular files only, not dirs or devices"}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir, err := os.MkdirTemp("", "kukicha-files-test-")
+			test.AssertNoError(t, err)
+			defer os.RemoveAll(tmpDir)
+			regular := filepath.Join(tmpDir, "main.go")
+			subdir := filepath.Join(tmpDir, "sub")
+			err = files.WriteString("test", regular)
+			test.AssertNoError(t, err)
+			err = os.Mkdir(subdir, 0o755)
+			test.AssertNoError(t, err)
+			test.AssertTrue(t, files.IsFile(regular))
+			test.AssertFalse(t, files.IsFile(subdir))
+			test.AssertFalse(t, files.IsFile(filepath.Join(tmpDir, "missing.txt")))
+			if runtime.GOOS != "windows" {
+				test.AssertFalse(t, files.IsFile("/dev/null"))
+			}
+		})
+	}
+}
+
+// --- TestListFilesSkipsNonRegularEntries ---
+type ListFilesSkipCase struct {
+	name string
+}
+
+func TestListFilesSkipsNonRegularEntries(t *testing.T) {
+	cases := []ListFilesSkipCase{ListFilesSkipCase{name: "symlinks and directories are excluded"}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir, err := os.MkdirTemp("", "kukicha-files-test-")
+			test.AssertNoError(t, err)
+			defer os.RemoveAll(tmpDir)
+			real := filepath.Join(tmpDir, "real.txt")
+			_ = files.WriteString("data", real)
+			_ = os.Symlink(real, filepath.Join(tmpDir, "link.txt"))
+			_ = os.Mkdir(filepath.Join(tmpDir, "subdir"), 0o755)
+			names, listErr := files.ListFiles(tmpDir)
+			test.AssertNoError(t, listErr)
+			test.AssertEqual(t, names, []string{"real.txt"})
+		})
+	}
+}
+
+// --- TestGlobNegatedClass ---
+type GlobNegatedClassCase struct {
+	name string
+}
+
+func TestGlobNegatedClass(t *testing.T) {
+	cases := []GlobNegatedClassCase{GlobNegatedClassCase{name: "negated class excludes matches"}, GlobNegatedClassCase{name: "negated class under double star"}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpDir, err := os.MkdirTemp("", "kukicha-files-glob-")
+			test.AssertNoError(t, err)
+			defer os.RemoveAll(tmpDir)
+			for _, base := range []string{"ac", "bc", "xc"} {
+				_ = files.WriteString("x", filepath.Join(tmpDir, base))
+			}
+			var pattern string
+			if tc.name == "negated class excludes matches" {
+				pattern = filepath.Join(tmpDir, "[!x]c")
+			} else {
+				pattern = filepath.Join(tmpDir, "**", "[!x]c")
+			}
+			got, gErr := files.Glob(pattern)
+			test.AssertNoError(t, gErr)
+			test.AssertEqual(t, got, []string{filepath.Join(tmpDir, "ac"), filepath.Join(tmpDir, "bc")})
+		})
+	}
+}
+
+// --- TestGlobBareDoubleStarSkipsRoot ---
+func TestGlobBareDoubleStarSkipsRoot(t *testing.T) {
+	got, err := files.Glob("**")
+	test.AssertNoError(t, err)
+	test.AssertFalse(t, slices.Contains(got, "."))
 }

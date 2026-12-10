@@ -9,6 +9,7 @@ import "testing"
 # the game. It has to be able to fetch that lobby by id: the public list
 # leaves out a waiting lobby once it is full, which is exactly the moment
 # the host is waiting for.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func TestGetLobbyReachesAFullWaitingLobby(t: reference testing.T)
     lm := NewLobbyManager()
     gc := NewGameCoordinator(600, 600)
@@ -22,21 +23,21 @@ func TestGetLobbyReachesAFullWaitingLobby(t: reference testing.T)
     }, "127.0.0.1"
     )
     test.AssertTrue(t, host.success)
-    gameId := maps.StringOr(host.data, "game_id", "")
-    hostToken := maps.StringOr(host.data, "token", "")
-    hostId := maps.StringOr(host.data, "player_id", "")
+    gameId := maps.StringOr(host.data, "game_id", "") onerr ""
+    hostToken := maps.StringOr(host.data, "token", "") onerr ""
+    hostId := maps.StringOr(host.data, "player_id", "") onerr ""
     guest := handler.HandleJoinGame(gameId, JSONMap{"player_name": "Bravo"}, "127.0.0.2")
     test.AssertTrue(t, guest.success)
-    guestToken := maps.StringOr(guest.data, "token", "")
+    guestToken := maps.StringOr(guest.data, "token", "") onerr ""
 
     # Full, so the public list no longer shows it.
     for item in lm.listAvailableLobbies()
-        test.AssertTrue(t, maps.StringOr(item, "game_id", "") isnt gameId)
+        test.AssertTrue(t, (maps.StringOr(item, "game_id", "") onerr "") isnt gameId)
 
     # The host gets the roster anyway: both seats, itself at the head.
     lobby := handler.HandleGetLobby(gameId, "Bearer " + hostToken)
     test.AssertTrue(t, lobby.success)
-    test.AssertEqual(t, maps.StringOr(lobby.data, "host_player_id", ""), hostId)
+    test.AssertEqual(t, maps.StringOr(lobby.data, "host_player_id", "") onerr "", hostId)
     test.AssertEqual(t, cast.ToIntOr(lobby.data["current_players"], 0), 2)
     playersVal, hasPlayers := lobby.data["players"]
     test.AssertTrue(t, hasPlayers)

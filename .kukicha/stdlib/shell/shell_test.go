@@ -539,3 +539,35 @@ func TestStreamTopLevel(t *testing.T) {
 	test.AssertEqual(t, len(lines), 1)
 	test.AssertEqual(t, lines[0], "top-level stream")
 }
+
+// TestCaptureMissingBinaryNamesBinary pins Capture's failure contract: on
+// a failed (non-truncated) run the returned error is the CommandError
+// itself — carrying Name, Args, ExitCode, both streams, and the real Cause
+// — not a synthetic error wrapping only stderr. A missing binary produces
+// empty stderr, so pre-fix the caller received a non-nil error with an
+// empty message and no way to see what failed.
+func TestCaptureMissingBinaryNamesBinary(t *testing.T) {
+	_, _, err := shell.Capture("definitely-not-a-real-binary-xyz")
+	test.AssertError(t, err)
+	test.AssertContains(t, err.Error(), "definitely-not-a-real-binary-xyz")
+}
+
+// TestCommandErrorRendersNonExitCause pins CommandError.Error: when the
+// Cause is not an exec.ExitError (the process never ran — binary not
+// found), the message renders the cause itself instead of a synthetic
+// "exit status 1" claiming a process that never executed exited.
+func TestCommandErrorRendersNonExitCause(t *testing.T) {
+	_, _, err := shell.Capture("definitely-not-a-real-binary-xyz")
+	test.AssertError(t, err)
+	test.AssertContains(t, err.Error(), "executable file not found")
+	test.AssertFalse(t, kukistring.Contains(err.Error(), "exit status 1"))
+}
+
+// TestCaptureFailingCommandStillCarriesStderr pins that moving the failure
+// lane to CommandError keeps the stderr text reachable in the message.
+func TestCaptureFailingCommandStillCarriesStderr(t *testing.T) {
+	_, _, err := shell.Capture("sh", "-c", "echo oops >&2; exit 3")
+	test.AssertError(t, err)
+	test.AssertContains(t, err.Error(), "oops")
+	test.AssertContains(t, err.Error(), "exit status 3")
+}

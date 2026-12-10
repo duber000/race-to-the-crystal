@@ -61,8 +61,8 @@ func VerifyPlayerToken(tokenStr: string, secretKey: string) optional reference T
     # Validate the header before doing any crypto work: the token must declare
     # the algorithm we always use. Defense in depth — the signature covers the
     # header, but an unknown alg should be rejected outright.
-    headerBytes := encpkg.Base64URLNoPadDecodeOr(headerB64, empty list of byte)
-    if headerBytes is empty
+    headerBytes, headerErr := encpkg.Base64URLNoPadDecode(headerB64)
+    if headerErr isnt empty
         return empty
     headerClaims := empty map of string to string
     jsonpkg.ParseBytesInto(headerBytes, reference of headerClaims) onerr return empty
@@ -79,7 +79,9 @@ func VerifyPlayerToken(tokenStr: string, secretKey: string) optional reference T
     if subtle.ConstantTimeCompare(signatureB64 as list of byte, expectedSigB64 as list of byte) isnt 1
         return empty
 
-    payloadBytes := encpkg.Base64URLNoPadDecodeOr(payloadB64, empty list of byte)
+    payloadBytes, payloadErr := encpkg.Base64URLNoPadDecode(payloadB64)
+    if payloadErr isnt empty
+        return empty
     claims := JWTClaims{}
     jsonpkg.ParseBytesInto(payloadBytes, reference of claims) onerr return empty
 

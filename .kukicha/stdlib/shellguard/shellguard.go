@@ -86,16 +86,17 @@ func WithArgValidator(g Guard, binary string, validator func([]string) error) Gu
 // AuthorizedCommand is an opaque authorization capability issued by Check.
 // It binds the authorization to a specific binary and argument list;
 // the fields are unexported so the authorization cannot be mutated or
-// reused for a different invocation. Execution must go through the
-// capability's Output() method — the guard enforces that the checked
-// command is the one that runs.
+// reused for a different invocation. Execute it through the capability's
+// Output() method to keep the invocation tied to what Check approved —
+// this is advisory encapsulation, not enforcement: nothing stops a caller
+// from running shell.Output directly, so audit the call sites accordingly.
 type AuthorizedCommand struct {
 	binary string
 	args   []string
 }
 
-// Execute runs the authorized command through the shell builder, ensuring
-// the same binary and args that passed Check are what actually executes.
+// Output runs the authorized command through the shell builder, passing
+// the same binary and args that were checked.
 func (cmd AuthorizedCommand) Output() (string, error) {
 	return shell.Output(cmd.binary, cmd.args...)
 }
@@ -108,9 +109,11 @@ func (cmd AuthorizedCommand) Output() (string, error) {
 //
 // Global flags before the subcommand are recognized: the subcommand is
 // the first argument that does not start with "-", so standard CLI
-// shapes like `tofu -chdir=DIR plan` or `git -C DIR log` pass through
-// the same allowlist. A flags-only invocation is rejected as missing a
-// subcommand.
+// shapes like `tofu -chdir=DIR plan` pass through the same allowlist.
+// Only =-joined flag forms work: a separated value like `git -C DIR log`
+// misparses — DIR is the first non-flag argument, so it is treated as
+// the subcommand and denied. A flags-only invocation is rejected as
+// missing a subcommand.
 func Check(g Guard, name string, args ...string) (AuthorizedCommand, error) {
 	rule, ok := g.rules[name]
 	if !ok {

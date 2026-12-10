@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"golang.org/x/term"
+	"io"
+	"io/fs"
 	"kukicha.org/stdlib/parse"
 	kukistring "kukicha.org/stdlib/string"
 	termpkg "kukicha.org/stdlib/term"
@@ -80,6 +82,34 @@ func ReadLine(prompt string) (string, error) {
 		fmt.Print(prompt)
 	}
 	return readStdinLine()
+}
+
+// ReadAll reads all remaining standard input without printing a prompt.
+// It is the non-interactive counterpart to ReadLine for pipes and redirected
+// input. Reads go through the shared stdin reader, so bytes buffered by an
+// earlier prompt-style call are preserved rather than skipped.
+func ReadAll() (string, error) {
+	if sharedStdin == nil || sharedStdinFile != os.Stdin {
+		sharedStdin = bufio.NewReader(os.Stdin)
+		sharedStdinFile = os.Stdin
+	}
+	data, err := io.ReadAll(sharedStdin)
+	return string(data), err
+}
+
+// ReadAllOr reads all remaining standard input, returning defaultValue only
+// when no usable stdin exists — closed or invalid, the absence form (mirrors
+// files.ReadStringOr defaulting on a missing file). Real read failures
+// propagate; use ReadAll when the full bytes-or-error contract matters.
+func ReadAllOr(defaultValue string) (string, error) {
+	data, err := ReadAll()
+	if err != nil {
+		if errors.Is(err, fs.ErrClosed) || errors.Is(err, fs.ErrInvalid) {
+			return defaultValue, nil
+		}
+		return "", err
+	}
+	return data, nil
 }
 
 // ReadPassword reads a line from stdin without echoing it. Fails closed (returns
@@ -363,7 +393,7 @@ func promptChoose(w *os.File, reader *bufio.Reader, field FormField) (string, er
 	}
 	trimmed := kukistring.TrimSpace(raw)
 	if trimmed == "" || trimmed == "q" || trimmed == "Q" {
-		return "", errors.New("cancelled")
+		return "", ErrCanceled
 	}
 	val, err_9 := parse.Int(trimmed)
 	if err_9 != nil {

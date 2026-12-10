@@ -8,6 +8,10 @@ import (
 	"kukicha.org/stdlib/files"
 	"kukicha.org/stdlib/sandbox"
 	"kukicha.org/stdlib/test"
+	"os"
+	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
 )
 
@@ -181,4 +185,62 @@ func TestZeroValueRootReturnsError(t *testing.T) {
 	test.AssertFalse(t, box.IsDir("a.txt"))
 	test.AssertFalse(t, box.IsFile("a.txt"))
 	test.AssertTrue(t, box.FS() == nil)
+}
+
+// --- TestSandboxIsFileRegularOnly ---
+func TestSandboxIsFileRegularOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("FIFO entries are not observable on Windows")
+	}
+	dir, cleanup, err := files.TempDirAuto("sandbox-isfile-")
+	test.AssertNoError(t, err)
+	defer cleanup()
+	box, err2 := sandbox.New(dir)
+	test.AssertNoError(t, err2)
+	defer box.Close()
+	err_6 := box.WriteString("data", "file.txt")
+	if err_6 != nil {
+		panic(fmt.Sprintf("%v", err_6))
+	}
+	err_7 := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o644)
+	if err_7 != nil {
+		panic(fmt.Sprintf("%v", err_7))
+	}
+	err_8 := box.MkDir("subdir")
+	if err_8 != nil {
+		panic(fmt.Sprintf("%v", err_8))
+	}
+	test.AssertTrue(t, box.IsFile("file.txt"))
+	test.AssertFalse(t, box.IsFile("pipe"))
+	test.AssertFalse(t, box.IsFile("subdir"))
+	test.AssertFalse(t, box.IsFile("missing.txt"))
+}
+
+// --- TestSandboxListRecursiveSkipsNonRegularEntries ---
+func TestSandboxListRecursiveSkipsNonRegularEntries(t *testing.T) {
+	dir, cleanup, err := files.TempDirAuto("sandbox-walk-")
+	test.AssertNoError(t, err)
+	defer cleanup()
+	box, err2 := sandbox.New(dir)
+	test.AssertNoError(t, err2)
+	defer box.Close()
+	err_9 := box.WriteString("data", "real.txt")
+	if err_9 != nil {
+		panic(fmt.Sprintf("%v", err_9))
+	}
+	err_10 := os.Symlink(filepath.Join(dir, "real.txt"), filepath.Join(dir, "link.txt"))
+	if err_10 != nil {
+		panic(fmt.Sprintf("%v", err_10))
+	}
+	err_11 := box.MkDir("subdir")
+	if err_11 != nil {
+		panic(fmt.Sprintf("%v", err_11))
+	}
+	err_12 := box.WriteString("nested", "subdir/nested.txt")
+	if err_12 != nil {
+		panic(fmt.Sprintf("%v", err_12))
+	}
+	names, listErr := box.ListRecursive(".")
+	test.AssertNoError(t, listErr)
+	test.AssertEqual(t, names, []string{"real.txt", "subdir/nested.txt"})
 }

@@ -613,11 +613,17 @@ func UsageError(app *Command, reason string) {
 // precedence over env bindings.
 func argvRequestsJSON(app *Command, rawArgs []string) bool {
 	for _, a := range rawArgs {
-		if a == "--json" || a == "-json" || a == "--json=true" || a == "-json=true" || a == "--output=json" || a == "-output=json" {
+		if a == "--json" || a == "-json" {
 			return true
 		}
-		if a == "--json=false" || a == "-json=false" {
-			return false
+		if kukistring.HasPrefix(a, "--json=") {
+			return truthyBool(a[len("--json="):])
+		}
+		if kukistring.HasPrefix(a, "-json=") {
+			return truthyBool(a[len("-json="):])
+		}
+		if a == "--output=json" || a == "-output=json" {
+			return true
 		}
 	}
 	return envRequestsJSON(app.GlobalFlags) || envRequestsJSON(app.Flags)
@@ -629,8 +635,7 @@ func envRequestsJSON(flags []FlagDef) bool {
 			continue
 		}
 		if f.Name == "json" {
-			val := kukistring.ToLower(os.Getenv(f.EnvVar))
-			if val == "true" || val == "1" || val == "yes" {
+			if truthyBool(os.Getenv(f.EnvVar)) {
 				return true
 			}
 		} else if f.Name == "output" {
@@ -1143,6 +1148,17 @@ func validateTypedValues(values map[string]string, flagDefs []FlagDef) string {
 	return ""
 }
 
+// truthyBool is the single read-back truth for bool flag values: it accepts
+// exactly the true spellings validateTypedValues certifies (true/false/1/0/
+// yes/no/on/off, case-insensitive), so a value the parser accepted is never
+// misread afterwards. GetBool, IsJSON, argvRequestsJSON, and
+// envRequestsJSON all read flags through this helper instead of each
+// keeping its own narrower set.
+func truthyBool(val string) bool {
+	lower := kukistring.ToLower(val)
+	return lower == "true" || lower == "1" || lower == "yes" || lower == "on"
+}
+
 // parseLeaf parses arguments for a matched leaf subcommand and classifies the
 // result. leadingStart is where leading global flags may begin (always 1 — the
 // token after the program name). subIndex is where the subcommand token sits
@@ -1528,11 +1544,10 @@ func padRight(text string, n int) string {
 
 // IsJSON reports whether the caller requested JSON output (agentic mode).
 func IsJSON(args Args) bool {
-	val := args.values["json"]
-	if val == "true" || val == "1" || val == "yes" {
+	if truthyBool(args.values["json"]) {
 		return true
 	}
-	val = args.values["output"]
+	val := args.values["output"]
 	return val == "json"
 }
 
@@ -1701,10 +1716,11 @@ func GetStringOr(args Args, name string, defaultVal string) string {
 	return kukistring.Or(args.values[name], defaultVal)
 }
 
-// GetBool returns the boolean value of a flag
+// GetBool returns the boolean value of a flag, reading it with the same
+// case-insensitive spelling set the parse-time validator accepts
+// (true/1/yes/on and their false counterparts).
 func GetBool(args Args, name string) bool {
-	val := args.values[name]
-	return val == "true" || val == "1" || val == "yes"
+	return truthyBool(args.values[name])
 }
 
 // GetBoolOr returns the boolean value of a flag, or defaultVal if absent or invalid.

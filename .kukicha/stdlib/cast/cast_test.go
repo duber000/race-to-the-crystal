@@ -5,6 +5,8 @@ package cast_test
 
 import (
 	"kukicha.org/stdlib/cast"
+	"kukicha.org/stdlib/json"
+	"kukicha.org/stdlib/test"
 	"testing"
 )
 
@@ -151,4 +153,113 @@ func TestIs(t *testing.T) {
 	if !cast.Is[*int](&i) {
 		t.Fatalf("Is[*int] failed for pointer value")
 	}
+}
+
+type IntsCase struct {
+	name    string
+	input   any
+	want    []int
+	wantErr bool
+}
+
+func TestToInts(t *testing.T) {
+	decoded := *new(any)
+	err_5 := json.ParseInto("[1, 2, 3]", &decoded)
+	if err_5 != nil {
+		t.Fatalf("setup decode failed: %v", err_5)
+		return
+	}
+	fractional := *new(any)
+	err_6 := json.ParseInto("[1, 2.0, 3.9]", &fractional)
+	if err_6 != nil {
+		t.Fatalf("setup decode failed: %v", err_6)
+		return
+	}
+	cases := []IntsCase{IntsCase{name: "json []any of float64", input: decoded, want: []int{1, 2, 3}, wantErr: false}, IntsCase{name: "fractional json numbers are rejected, not truncated", input: fractional, want: []int{}, wantErr: true}, IntsCase{name: "list of any of int", input: []any{1, 2, 3}, want: []int{1, 2, 3}, wantErr: false}, IntsCase{name: "empty list", input: []any{}, want: []int{}, wantErr: false}, IntsCase{name: "not a list", input: "nope", want: []int{}, wantErr: true}, IntsCase{name: "nil", input: nil, want: []int{}, wantErr: true}, IntsCase{name: "bad element", input: []any{1.0, "nope"}, want: []int{}, wantErr: true}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := cast.ToInts(tc.input)
+			if tc.wantErr {
+				test.AssertError(t, err)
+				return
+			}
+			test.AssertNoError(t, err)
+			test.AssertEqual(t, len(got), len(tc.want))
+			for i, n := range got {
+				if n != tc.want[i] {
+					t.Fatalf("element %v: got %v, want %v", i, n, tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+type Widget struct {
+	Name string `json:"name"`
+	Size int    `json:"size"`
+}
+
+func TestToList(t *testing.T) {
+	decoded := *new(any)
+	err_7 := json.ParseInto(`[{"name":"a","size":1},{"name":"b","size":2}]`, &decoded)
+	if err_7 != nil {
+		t.Fatalf("setup decode failed: %v", err_7)
+		return
+	}
+	widgets, werr := cast.ToList[Widget](decoded)
+	test.AssertNoError(t, werr)
+	test.AssertEqual(t, len(widgets), 2)
+	test.AssertEqual(t, widgets[0].Name, "a")
+	test.AssertEqual(t, widgets[1].Size, 2)
+	strings, serr := cast.ToList[string]([]any{"a", "b"})
+	test.AssertNoError(t, serr)
+	test.AssertEqual(t, strings[0], "a")
+	test.AssertEqual(t, strings[1], "b")
+	ints, ierr := cast.ToList[int]([]any{1.0, 2.0})
+	test.AssertNoError(t, ierr)
+	test.AssertEqual(t, ints[0], 1)
+	test.AssertEqual(t, ints[1], 2)
+	_, nerr := cast.ToList[Widget]("not a list")
+	test.AssertError(t, nerr)
+	_, berr := cast.ToList[int]([]any{"not a number"})
+	test.AssertError(t, berr)
+}
+
+// --- TestToList_CaseInsensitiveKeys pins the decode contract ToList documents:
+// element objects decode with the same case-insensitive field matching as
+// json.Parse, so `{"Name": ...}` fills a field tagged `name`. ---
+func TestToListCaseInsensitiveKeys(t *testing.T) {
+	decoded := *new(any)
+	err_8 := json.ParseInto(`[{"NAME":"a","size":1}]`, &decoded)
+	if err_8 != nil {
+		t.Fatalf("setup decode failed: %v", err_8)
+		return
+	}
+	widgets, err := cast.ToList[Widget](decoded)
+	test.AssertNoError(t, err)
+	test.AssertEqual(t, len(widgets), 1)
+	test.AssertEqual(t, widgets[0].Name, "a")
+}
+
+// --- TestToIntsRejectsOutOfReach floats beyond int's range are an error, not
+// a silent wrap to a negative (the int conversion's Go semantics would wrap
+// 1e19 to -9223372036854775808). ---
+func TestToIntsRejectsOutOfRange(t *testing.T) {
+	_, err := cast.ToInts([]any{1.0, 1e19})
+	test.AssertError(t, err)
+	_, negErr := cast.ToInts([]any{-1e19})
+	test.AssertError(t, negErr)
+	ok, okErr := cast.ToInts([]any{1.0, 9007199254740992.0})
+	test.AssertNoError(t, okErr)
+	test.AssertEqual(t, len(ok), 2)
+}
+
+// --- TestToIntsErrorNamesTheCause: a rejected element reports why, not just
+// the index. ---
+func TestToIntsErrorNamesTheCause(t *testing.T) {
+	_, err := cast.ToInts([]any{1.0, "nope"})
+	test.AssertError(t, err)
+	msg := err.Error()
+	test.AssertContains(t, msg, "element 1")
+	test.AssertContains(t, msg, "nope")
 }

@@ -1,6 +1,6 @@
 module race-to-the-crystal
 
-go 1.27.4
+go 1.27.5
 
 replace kukicha.org/stdlib => ./.kukicha/stdlib
 
@@ -8,7 +8,7 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/hajimehoshi/bitmapfont/v4 v4.2.0
 	github.com/hajimehoshi/ebiten/v2 v2.10.6
-	kukicha.org/stdlib v0.86.13
+	kukicha.org/stdlib v0.86.14
 )
 
 require (

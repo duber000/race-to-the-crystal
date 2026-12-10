@@ -4,6 +4,7 @@
 package sqlite_test
 
 import (
+	"context"
 	"fmt"
 	regexpext "github.com/ncruces/go-sqlite3/ext/regexp"
 	"kukicha.org/stdlib/db"
@@ -14,6 +15,7 @@ import (
 	strpkg "strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type User struct {
@@ -1718,4 +1720,54 @@ func TestOpenExisting_WriteFails(t *testing.T) {
 		return
 	}
 	t.Fatal("expected a write on a read-only pool to fail")
+}
+
+// --- TestOpenMemorySingleConnection ---
+// Regression (contract audit bd-1c4d9f762040): the SQLite file::memory: DSN is
+// per-connection. An unpinned pool could open a second connection that sees an
+// EMPTY database, silently losing every write — so OpenMemory must pin the
+// pool to a single connection (SetMaxOpenConns(1)).
+type MemoryCountResult struct {
+	n   int64
+	err error
+}
+
+func TestOpenMemorySingleConnection(t *testing.T) {
+	pool, err_178 := sqlite.OpenMemory()
+	if err_178 != nil {
+		panic(fmt.Sprintf("open failed: %v", err_178))
+	}
+	defer db.Close(pool)
+	_, err_179 := db.Exec(pool, "CREATE TABLE mem (id INTEGER PRIMARY KEY, name TEXT)")
+	if err_179 != nil {
+		panic(fmt.Sprintf("create: %v", err_179))
+	}
+	_, err_180 := db.Exec(pool, "INSERT INTO mem (name) VALUES (?)", "alpha")
+	if err_180 != nil {
+		panic(fmt.Sprintf("insert: %v", err_180))
+	}
+	t.Run("pool pinned to one connection", func(t *testing.T) {
+		test.AssertEqual(t, db.RawDB(pool).Stats().MaxOpenConnections, 1)
+	})
+	t.Run("data still queryable when a second connection is needed", func(t *testing.T) {
+		held, err_181 := db.RawDB(pool).Conn(context.Background())
+		if err_181 != nil {
+			t.Fatalf("raw conn: %v", err_181)
+			return
+		}
+		results := make(chan MemoryCountResult, 1)
+		go func() {
+			n, err := db.Count(pool, "SELECT COUNT(*) FROM mem")
+			results <- MemoryCountResult{n: n, err: err}
+		}()
+		time.Sleep(100 * time.Millisecond)
+		_ = held.Close()
+		select {
+		case r := <-results:
+			test.AssertNoError(t, r.err)
+			test.AssertEqual(t, r.n, int64(1))
+		case <-time.After(10 * time.Second):
+			t.Fatal("count never completed after releasing the held connection")
+		}
+	})
 }

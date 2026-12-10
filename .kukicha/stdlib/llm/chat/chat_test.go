@@ -533,3 +533,87 @@ func TestAskStreamRejectsEmptyStream(t *testing.T) {
 	_, err := collect()
 	test.AssertTrue(t, err != nil)
 }
+
+// A malformed SSE frame must surface as EXACTLY ONE llm.Error event before
+// close: executeStreamRaw emits it via the event handler, and SendStream must
+// not re-wrap the returned error into a second event.
+func TestAskStreamMalformedFrameEmitsExactlyOneErrorEvent(t *testing.T) {
+	frames := []string{`not json`, `{"id":"1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"hello"}}]}`}
+	server := fakeStreamServer(frames)
+	defer server.Close()
+	events, collect := chat.AskStream(newTestClient(server.URL), "hi")
+	errCount := 0
+	for evt := range events {
+		switch e := evt.(type) {
+		case llm.Error:
+			_ = e
+			errCount += 1
+		}
+	}
+	test.AssertEqual(t, errCount, 1)
+	_, err := collect()
+	test.AssertTrue(t, err != nil)
+}
+
+// HTTP-level failures (4xx/5xx) must also surface as exactly one llm.Error.
+func TestAskStreamHTTPErrorEmitsExactlyOneErrorEvent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("boom"))
+	}))
+	defer server.Close()
+	events, collect := chat.AskStream(newTestClient(server.URL), "hi")
+	errCount := 0
+	for evt := range events {
+		switch e := evt.(type) {
+		case llm.Error:
+			_ = e
+			errCount += 1
+		}
+	}
+	test.AssertEqual(t, errCount, 1)
+	_, err := collect()
+	test.AssertTrue(t, err != nil)
+}
+
+// A network-level failure (connection refused — no HTTP response at all) must
+// also surface as exactly one llm.Error event: the fetch.Do error path is an
+// executeStreamRaw exit like any other, so it must emit through the handler
+// instead of closing the channel silently.
+func TestAskStreamNetworkFailureEmitsExactlyOneErrorEvent(t *testing.T) {
+	events, collect := chat.AskStream(newTestClient("http://127.0.0.1:1"), "hi")
+	errCount := 0
+	for evt := range events {
+		switch e := evt.(type) {
+		case llm.Error:
+			_ = e
+			errCount += 1
+		}
+	}
+	test.AssertEqual(t, errCount, 1)
+	_, err := collect()
+	test.AssertTrue(t, err != nil)
+}
+
+// AskJSON decodes with plain JSON semantics: only JSON-SHAPE failures error.
+// An off-menu reply ("reboot" for a restart|rollback|ignore enum) decodes
+// without error into the enum's underlying string — menu enforcement stays in
+// the caller's lane via the generated Parse<Name> helper.
+func TestAskJSONOffMenuEnumValueDecodesWithoutError(t *testing.T) {
+	server := fakeChatServer(`"reboot"`)
+	defer server.Close()
+	// pipe step 1: chat.AskJSON(...)
+	v, err_11 := chat.AskJSON[_AskJSONVerdict](newTestClient(server.URL), "decide")
+	if err_11 != nil {
+		t.Errorf("AskJSON enum decode failed: %v", err_11)
+		return
+	}
+	test.AssertEqual(t, string(v), "reboot")
+	_, perr := Parse_AskJSONVerdict("reboot")
+	test.AssertError(t, perr)
+	parsed, perr2 := Parse_AskJSONVerdict("restart")
+	test.AssertNoError(t, perr2)
+	if parsed != _AskJSONVerdictRestart {
+		t.Errorf("expected Restart, got %v", parsed)
+	}
+}

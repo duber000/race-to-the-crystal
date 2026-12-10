@@ -326,3 +326,56 @@ func TestTrySubmitAfterStop(t *testing.T) {
 	bg.Stop()
 	test.AssertFalse(t, bg.TrySubmit(noopTask))
 }
+
+// guardDouble is a trivially successful map fn for the guard tests.
+func guardDouble(n int) (int, error) {
+	return n, nil
+}
+
+// guardIdentity is the single-return spelling for MapWithLimit.
+func guardIdentity(n int) int {
+	return n
+}
+
+// guardDoubleCtx is the context-aware spelling of guardDouble.
+func guardDoubleCtx(h ctxpkg.Handle, n int) (int, error) {
+	return n, nil
+}
+
+// guardNoop is a no-op task for the guard tests.
+func guardNoop() {
+}
+
+// The WithLimit family documents "Panics on limit <= 0", but pre-fix
+// limit <= 0 was never checked: limit == 0 built an unbuffered semaphore
+// whose first send deadlocked, and limit < 0 panicked deep inside Go's
+// makeslice with an unactionable message. These tests use limit = -1 so
+// the parent code panics (with the wrong message) instead of hanging:
+// pre-fix each fails because the panic value is Go's runtime error, not
+// the guard's clear message. limit == 0 is deliberately NOT tested — pre-fix
+// it deadlocks.
+func TestParallelWithLimitNegativePanicsWithGuardMessage(t *testing.T) {
+	test.AssertPanicsMessage(t, "ParallelWithLimit", "limit must be", func() {
+		tasks := []func(){}
+		tasks = append(tasks, guardNoop)
+		concurrent.ParallelWithLimit(tasks, -1)
+	})
+}
+
+func TestMapWithLimitNegativePanicsWithGuardMessage(t *testing.T) {
+	test.AssertPanicsMessage(t, "MapWithLimit", "limit must be", func() {
+		concurrent.MapWithLimit([]int{1, 2, 3}, -1, guardIdentity)
+	})
+}
+
+func TestMapEWithLimitNegativePanicsWithGuardMessage(t *testing.T) {
+	test.AssertPanicsMessage(t, "MapEWithLimit", "limit must be", func() {
+		concurrent.MapEWithLimit([]int{1, 2, 3}, -1, guardDouble)
+	})
+}
+
+func TestMapCtxWithLimitNegativePanicsWithGuardMessage(t *testing.T) {
+	test.AssertPanicsMessage(t, "MapCtxWithLimit", "limit must be", func() {
+		concurrent.MapCtxWithLimit(ctxpkg.Background(), []int{1, 2, 3}, -1, guardDoubleCtx)
+	})
+}

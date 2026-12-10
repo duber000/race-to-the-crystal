@@ -57,6 +57,10 @@ func (e CommandError) Error() string {
 		} else {
 			msg += ": output limit exceeded"
 		}
+	} else if _, _isOk := e.Cause.(*exec.ExitError); _isOk {
+		msg += fmt.Sprintf(": exit status %v", e.ExitCode)
+	} else if e.Cause != nil {
+		msg += fmt.Sprintf(": %v", e.Cause.Error())
 	} else {
 		msg += fmt.Sprintf(": exit status %v", e.ExitCode)
 	}
@@ -392,7 +396,7 @@ func (cmd Command) Capture() (string, string, error) {
 		if r.Error.Truncated {
 			return string(r.Error.Stdout), string(r.Error.Stderr), r.Error.Cause
 		}
-		return string(r.Error.Stdout), string(r.Error.Stderr), fmt.Errorf("%v", string(r.Error.Stderr))
+		return string(r.Error.Stdout), string(r.Error.Stderr), r.Error
 	default:
 		panic("unreachable")
 	}
@@ -559,6 +563,9 @@ func (cmd Command) StreamCapture(onStdout func(string), onStderr func(string)) e
 
 // Lines returns an iterator yielding stdout line-by-line.
 // If iteration stops early (e.g. `break`), the child process is terminated.
+// A failing command ends iteration exactly like EOF — the sequence simply
+// stops, with no error signal; use Stream or Output when the command's
+// failure needs to be observed.
 // Example:
 //
 //	for line in cmd |> .Lines()

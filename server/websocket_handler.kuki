@@ -181,7 +181,9 @@ func BroadcastToGame on wh: reference WebSocketHandler(gameId: string, data: JSO
 # broadcasting) indefinitely. After a write times out gorilla marks the
 # connection corrupt, and the read side gives up within WS_PONG_WAIT.
 func writeTextWithDeadline(conn: reference websocket.Conn, payload: list of byte) error
-    conn.SetWriteDeadline(time.Now().Add(WS_WRITE_WAIT)) onerr discard
+    var writeDeadlineErr: error = conn.SetWriteDeadline(time.Now().Add(WS_WRITE_WAIT))
+    if writeDeadlineErr isnt empty
+        log.Debug("WebSocket write deadline not set: {writeDeadlineErr}")
     return conn.WriteMessage(websocket.TextMessage, payload)
 
 # A protocol-level ping, through writeMu like every other write (gorilla

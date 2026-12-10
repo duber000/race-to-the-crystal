@@ -338,11 +338,6 @@ func TestAsMapAndAsList(t *testing.T) {
 			t.Errorf("expected error for string")
 		}
 	})
-	t.Run("AsMapOr fallback", func(t *testing.T) {
-		fallbackVal := map[string]any{"def": true}
-		got := maps.AsMapOr("invalid", fallbackVal)
-		test.AssertEqual(t, got["def"], true)
-	})
 	t.Run("AsList converts list of any", func(t *testing.T) {
 		arr := []any{1, 2, "three"}
 		res, err := maps.AsList(arr)
@@ -368,12 +363,6 @@ func TestAsMapAndAsList(t *testing.T) {
 			t.Errorf("expected error for int")
 		}
 	})
-	t.Run("AsListOr fallback", func(t *testing.T) {
-		fallbackVal := []any{"fallback"}
-		got := maps.AsListOr("invalid", fallbackVal)
-		test.AssertEqual(t, len(got), 1)
-		test.AssertEqual(t, got[0], "fallback")
-	})
 }
 
 func TestMapUntypedAccessors(t *testing.T) {
@@ -385,9 +374,16 @@ func TestMapUntypedAccessors(t *testing.T) {
 		sInt, errInt := maps.String(data, "int")
 		test.AssertEqual(t, errInt, nil)
 		test.AssertEqual(t, sInt, "100")
-		test.AssertEqual(t, maps.StringOr(data, "str", "def"), "kukicha")
-		test.AssertEqual(t, maps.StringOr(data, "missing", "def"), "def")
-		test.AssertEqual(t, maps.StringOr(data, "subMap", "def"), "def")
+		sOr, sOrErr := maps.StringOr(data, "str", "def")
+		test.AssertEqual(t, sOrErr, nil)
+		test.AssertEqual(t, sOr, "kukicha")
+		sMissing, sMissingErr := maps.StringOr(data, "missing", "def")
+		test.AssertEqual(t, sMissingErr, nil)
+		test.AssertEqual(t, sMissing, "def")
+		_, sTypeErr := maps.StringOr(data, "subMap", "def")
+		if sTypeErr == nil {
+			t.Errorf("present non-string value must error, not default")
+		}
 	})
 	t.Run("Int and IntOr", func(t *testing.T) {
 		n, err := maps.Int(data, "int")
@@ -396,9 +392,16 @@ func TestMapUntypedAccessors(t *testing.T) {
 		nFromStr, errStr := maps.Int(data, "numStr")
 		test.AssertEqual(t, errStr, nil)
 		test.AssertEqual(t, nFromStr, 42)
-		test.AssertEqual(t, maps.IntOr(data, "int", 0), 100)
-		test.AssertEqual(t, maps.IntOr(data, "missing", 99), 99)
-		test.AssertEqual(t, maps.IntOr(data, "str", 99), 99)
+		nOr, nOrErr := maps.IntOr(data, "int", 0)
+		test.AssertEqual(t, nOrErr, nil)
+		test.AssertEqual(t, nOr, 100)
+		nMissing, nMissingErr := maps.IntOr(data, "missing", 99)
+		test.AssertEqual(t, nMissingErr, nil)
+		test.AssertEqual(t, nMissing, 99)
+		_, nTypeErr := maps.IntOr(data, "str", 99)
+		if nTypeErr == nil {
+			t.Errorf("present non-int value must error, not default")
+		}
 	})
 	t.Run("Float, FloatOr, Float64, Float64Or", func(t *testing.T) {
 		f, err := maps.Float(data, "float")
@@ -410,9 +413,15 @@ func TestMapUntypedAccessors(t *testing.T) {
 		f64, err64 := maps.Float64(data, "float")
 		test.AssertEqual(t, err64, nil)
 		test.AssertEqual(t, f64, 3.14)
-		test.AssertEqual(t, maps.FloatOr(data, "float", 0.0), 3.14)
-		test.AssertEqual(t, maps.FloatOr(data, "missing", 1.5), 1.5)
-		test.AssertEqual(t, maps.Float64Or(data, "missing", 2.5), 2.5)
+		fOr, fOrErr := maps.FloatOr(data, "float", 0.0)
+		test.AssertEqual(t, fOrErr, nil)
+		test.AssertEqual(t, fOr, 3.14)
+		fMissing, fMissingErr := maps.FloatOr(data, "missing", 1.5)
+		test.AssertEqual(t, fMissingErr, nil)
+		test.AssertEqual(t, fMissing, 1.5)
+		f64Missing, f64MissingErr := maps.Float64Or(data, "missing", 2.5)
+		test.AssertEqual(t, f64MissingErr, nil)
+		test.AssertEqual(t, f64Missing, 2.5)
 	})
 	t.Run("Bool and BoolOr", func(t *testing.T) {
 		b, err := maps.Bool(data, "boolTrue")
@@ -424,9 +433,16 @@ func TestMapUntypedAccessors(t *testing.T) {
 		bStr, errStr := maps.Bool(data, "boolStr")
 		test.AssertEqual(t, errStr, nil)
 		test.AssertEqual(t, bStr, true)
-		test.AssertEqual(t, maps.BoolOr(data, "boolTrue", false), true)
-		test.AssertEqual(t, maps.BoolOr(data, "missing", true), true)
-		test.AssertEqual(t, maps.BoolOr(data, "str", true), true)
+		bOr, bOrErr := maps.BoolOr(data, "boolTrue", false)
+		test.AssertEqual(t, bOrErr, nil)
+		test.AssertEqual(t, bOr, true)
+		bMissing, bMissingErr := maps.BoolOr(data, "missing", true)
+		test.AssertEqual(t, bMissingErr, nil)
+		test.AssertEqual(t, bMissing, true)
+		_, bTypeErr := maps.BoolOr(data, "str", true)
+		if bTypeErr == nil {
+			t.Errorf("present non-bool value must error, not default")
+		}
 	})
 	t.Run("Map and MapOr", func(t *testing.T) {
 		sub, err := maps.Map(data, "subMap")
@@ -436,10 +452,17 @@ func TestMapUntypedAccessors(t *testing.T) {
 		if errMissing == nil {
 			t.Errorf("expected error for missing key")
 		}
-		test.AssertEqual(t, len(maps.MapOr(data, "missing", nil)), 0)
-		test.AssertEqual(t, len(maps.MapOr(data, "str", nil)), 0)
+		mOrMissing, mOrMissingErr := maps.MapOr(data, "missing", nil)
+		test.AssertEqual(t, mOrMissingErr, nil)
+		test.AssertEqual(t, len(mOrMissing), 0)
+		_, mTypeErr := maps.MapOr(data, "str", nil)
+		if mTypeErr == nil {
+			t.Errorf("present non-map value must error, not default")
+		}
 		fallbackMap := map[string]any{"fallback": true}
-		test.AssertEqual(t, maps.MapOr(data, "missing", fallbackMap)["fallback"], true)
+		mFallback, mFallbackErr := maps.MapOr(data, "missing", fallbackMap)
+		test.AssertEqual(t, mFallbackErr, nil)
+		test.AssertEqual(t, mFallback["fallback"], true)
 	})
 	t.Run("List and ListOr", func(t *testing.T) {
 		listVal, err := maps.List(data, "subList")
@@ -449,8 +472,13 @@ func TestMapUntypedAccessors(t *testing.T) {
 		if errMissing == nil {
 			t.Errorf("expected error for missing key")
 		}
-		test.AssertEqual(t, len(maps.ListOr(data, "missing", []any{})), 0)
-		test.AssertEqual(t, len(maps.ListOr(data, "str", []any{})), 0)
+		lOrMissing, lOrMissingErr := maps.ListOr(data, "missing", []any{})
+		test.AssertEqual(t, lOrMissingErr, nil)
+		test.AssertEqual(t, len(lOrMissing), 0)
+		_, lTypeErr := maps.ListOr(data, "str", []any{})
+		if lTypeErr == nil {
+			t.Errorf("present non-list value must error, not default")
+		}
 	})
 }
 
@@ -953,4 +981,55 @@ func TestOrderedMapJSONMarshalErrors(t *testing.T) {
 	test.AssertError(t, berr, "failing MarshalText must propagate")
 	test.AssertContains(t, berr.Error(), "maps.OrderedMap: object key")
 	test.AssertContains(t, berr.Error(), "boom")
+}
+
+// --- Typed *Or accessors default only on absence (contract audit) ---
+// A present-but-malformed value is a configuration error and must propagate,
+// mirroring env.GetIntOr; the default belongs to the absent key alone.
+func TestTypedOrAccessorsDefaultOnlyOnAbsence(t *testing.T) {
+	m := map[string]any{"port": "abc", "name": []int{1, 2}, "flag": "not-a-bool"}
+	cases := []TypedOrCase{TypedOrCase{name: "IntOr absent", key: "missing", want: 7, wantErr: false}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := maps.IntOr(m, tc.key, 7)
+			test.AssertEqual(t, got, tc.want)
+			if tc.wantErr {
+				test.AssertError(t, err)
+			} else {
+				test.AssertNoError(t, err)
+			}
+		})
+	}
+	_, intErr := maps.IntOr(m, "port", 7)
+	test.AssertError(t, intErr)
+	_, strErr := maps.StringOr(m, "name", "fallback")
+	test.AssertError(t, strErr)
+	_, boolErr := maps.BoolOr(m, "flag", true)
+	test.AssertError(t, boolErr)
+}
+
+type TypedOrCase struct {
+	name    string
+	key     string
+	want    int
+	wantErr bool
+}
+
+// FloatOr/Float64Or/MapOr/ListOr follow the same absence-only contract.
+func TestTypedOrAccessorsPropagateConversionErrors(t *testing.T) {
+	m := map[string]any{"rate": "fast", "nested": 5, "items": 3}
+	_, rateErr := maps.FloatOr(m, "rate", 1.5)
+	test.AssertError(t, rateErr)
+	_, rate64Err := maps.Float64Or(m, "rate", 1.5)
+	test.AssertError(t, rate64Err)
+	_, nestedErr := maps.MapOr(m, "nested", map[string]any{})
+	test.AssertError(t, nestedErr)
+	_, itemsErr := maps.ListOr(m, "items", []any{})
+	test.AssertError(t, itemsErr)
+	rate, rateOk := maps.FloatOr(m, "missing", 1.5)
+	test.AssertNoError(t, rateOk)
+	test.AssertEqual(t, rate, 1.5)
+	nested, nestedOk := maps.MapOr(m, "missing", map[string]any{})
+	test.AssertNoError(t, nestedOk)
+	test.AssertEqual(t, len(nested), 0)
 }

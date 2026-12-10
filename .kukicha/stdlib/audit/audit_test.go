@@ -906,3 +906,66 @@ func TestZeroValueLogReturnsError(t *testing.T) {
 	tail := audit.Tail(log)
 	test.AssertEqual(t, tail.Seq, int64(0))
 }
+
+// --- TestRecordReclaimsStaleWriterLock ---
+// Regression (contract audit bd-1c4d9f762040): stale-lock recovery in
+// acquireWriterLock UPDATEd the stale row and then retried INSERT OR IGNORE —
+// always ignored, because the row still exists — so recovery could never
+// succeed and after one writer crash the lock was held forever. A lock row
+// past the staleness threshold must be reclaimed (DELETE + re-INSERT) so
+// Record still succeeds.
+func TestRecordReclaimsStaleWriterLock(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "audit.db")
+	log, err_102 := audit.Open(dbPath)
+	if err_102 != nil {
+		t.Fatalf("Open: %v", err_102)
+		return
+	}
+	defer audit.Close(log)
+	pool := openProbe(t, dbPath)
+	defer db.Close(pool)
+	stale := time.Now().Add(-60 * time.Second).UnixNano()
+	_, err_103 := db.Exec(pool, "INSERT INTO audit_writer_lock (id, locked_at) VALUES (1, ?)", stale)
+	if err_103 != nil {
+		t.Fatalf("insert stale lock: %v", err_103)
+		return
+	}
+	event := audit.Event{Actor: "recovery-test", Action: "reclaim-stale-lock", Target: "audit.db", Reason: "stale lock recovery", Outcome: audit.Done{Detail: "reclaimed"}}
+	err_104 := audit.Record(log, event)
+	if err_104 != nil {
+		t.Fatalf("Record after stale lock: %v", err_104)
+		return
+	}
+	tail := audit.Tail(log)
+	test.AssertEqual(t, tail.Seq, int64(1))
+	count, err_105 := db.Count(pool, "SELECT COUNT(*) FROM audit_writer_lock")
+	if err_105 != nil {
+		t.Fatalf("count lock rows: %v", err_105)
+		return
+	}
+	test.AssertEqual(t, count, int64(0))
+}
+
+// --- TestRecordPropagatesWriterLockDBErrors ---
+// Regression (contract audit bd-1c4d9f762040): a genuine DB error on the
+// writer-lock insert (e.g. the lock table is gone) was reported as lock
+// contention ("another process is writing"). Real DB failures must surface.
+func TestRecordPropagatesWriterLockDBErrors(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "audit.db")
+	log, err_106 := audit.Open(dbPath)
+	if err_106 != nil {
+		t.Fatalf("Open: %v", err_106)
+		return
+	}
+	defer audit.Close(log)
+	pool := openProbe(t, dbPath)
+	defer db.Close(pool)
+	_, err_107 := db.Exec(pool, "DROP TABLE audit_writer_lock")
+	if err_107 != nil {
+		t.Fatalf("drop lock table: %v", err_107)
+		return
+	}
+	err := audit.Record(log, audit.Event{Actor: "a", Action: "b", Outcome: audit.Skipped{Reason: "x"}})
+	test.AssertError(t, err)
+	test.AssertContains(t, err.Error(), "no such table")
+}

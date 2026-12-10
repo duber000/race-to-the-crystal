@@ -1032,6 +1032,91 @@ func TestAtFamilyRejectsTrailingGarbage(t *testing.T) {
 	test.AssertError(t, err)
 }
 
+// The same whole-document contract applies when the requested path is absent:
+// invalid input must not be masked as Missing/ErrPathNotFound.
+func TestAbsentPathRejectsTrailingGarbage(t *testing.T) {
+	doc := `{"person": {"name": "Ada"}} GARBAGE`
+	bytesDoc := []byte(doc)
+	t.Run("Lookup", func(t *testing.T) {
+		r := json.Lookup(doc, json.KeyOf("missing"))
+		if bad, _isOk := r.(json.Invalid); _isOk {
+			test.AssertError(t, bad.Error)
+			if errors.Is(bad.Error, json.ErrPathNotFound) {
+				t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", bad.Error)
+			}
+			return
+		}
+		t.Errorf("expected Invalid for an invalid document, got %v", r)
+	})
+	t.Run("LookupBytes", func(t *testing.T) {
+		r := json.LookupBytes(bytesDoc, json.KeyOf("missing"))
+		if bad, _isOk := r.(json.Invalid); _isOk {
+			test.AssertError(t, bad.Error)
+			if errors.Is(bad.Error, json.ErrPathNotFound) {
+				t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", bad.Error)
+			}
+			return
+		}
+		t.Errorf("expected Invalid for an invalid document, got %v", r)
+	})
+	t.Run("StringAt", func(t *testing.T) {
+		_, err := json.StringAt(doc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+	t.Run("StringAtBytes", func(t *testing.T) {
+		_, err := json.StringAtBytes(bytesDoc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+	t.Run("IntAt", func(t *testing.T) {
+		_, err := json.IntAt(doc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+	t.Run("IntAtBytes", func(t *testing.T) {
+		_, err := json.IntAtBytes(bytesDoc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+	t.Run("FloatAt", func(t *testing.T) {
+		_, err := json.FloatAt(doc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+	t.Run("FloatAtBytes", func(t *testing.T) {
+		_, err := json.FloatAtBytes(bytesDoc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+	t.Run("BoolAt", func(t *testing.T) {
+		_, err := json.BoolAt(doc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+	t.Run("BoolAtBytes", func(t *testing.T) {
+		_, err := json.BoolAtBytes(bytesDoc, json.KeyOf("missing"))
+		test.AssertError(t, err)
+		if errors.Is(err, json.ErrPathNotFound) {
+			t.Errorf("absent path masked trailing garbage as ErrPathNotFound: %v", err)
+		}
+	})
+}
+
 // The same family still succeeds on a well-formed document (guard
 // against over-validation rejecting valid input).
 func TestAtFamilyAcceptsWellFormedDocument(t *testing.T) {
@@ -1981,4 +2066,46 @@ func TestFoldClaimParity_FoldEqualTags(t *testing.T) {
 	if _, ok_59 := b.Extra["user_id"]; ok_59 {
 		t.Errorf("both spellings are claimed: the fold-equal tag pair claims user_id too (extras: %v)", b.Extra)
 	}
+}
+
+// --- TestDecodeInto: decode an already-decoded any tree into a typed target ---
+func TestDecodeInto(t *testing.T) {
+	tree := *new(any)
+	err_60 := json.ParseInto(`{"name":"Ada","age":36}`, &tree)
+	if err_60 != nil {
+		t.Fatalf("setup decode failed: %v", err_60)
+		return
+	}
+	p := Person{}
+	derr := json.DecodeInto(tree, &p)
+	test.AssertNoError(t, derr)
+	test.AssertEqual(t, p.Name, "Ada")
+	test.AssertEqual(t, p.Age, 36)
+}
+
+// --- TestDecodeInto: bad target surfaces an error ---
+func TestDecodeIntoInvalid(t *testing.T) {
+	derr := json.DecodeInto([]any{1.0, 2.0}, &Person{})
+	test.AssertError(t, derr)
+}
+
+// --- TestDecodeValueInto: decode a JSONValue variant tree ---
+func TestDecodeValueInto(t *testing.T) {
+	v, verr := json.ParseValue(`{"name":"Grace","age":45}`)
+	test.AssertNoError(t, verr)
+	p := Person{}
+	derr := json.DecodeValueInto(v, &p)
+	test.AssertNoError(t, derr)
+	test.AssertEqual(t, p.Name, "Grace")
+	test.AssertEqual(t, p.Age, 45)
+}
+
+// --- TestDecodeIntoNilTree pins the nil contract: an empty tree is JSON
+// null, which cannot fill a value target. DecodeInto must report it rather
+// than return a nil error and leave the target untouched. ---
+func TestDecodeIntoNilTree(t *testing.T) {
+	p := Person{Name: "kept"}
+	err := json.DecodeInto(nil, &p)
+	test.AssertError(t, err)
+	test.AssertEqual(t, p.Name, "kept")
 }

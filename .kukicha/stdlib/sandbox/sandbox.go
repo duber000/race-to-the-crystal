@@ -172,7 +172,9 @@ func (r Root) WriteBytes(data []byte, path string) error {
 
 // ListRecursive walks the sandbox tree under path and returns all regular
 // file paths, sandbox-relative (pass them straight back to Read/ReadString).
-// Use "." for the entire sandbox tree.
+// Symlinks (a DirEntry with the ModeSymlink type bit, even when it points at
+// a regular file), directories, devices, and other non-regular entries are
+// excluded. Use "." for the entire sandbox tree.
 // Example: files := box.ListRecursive("assets/") onerr return
 func (r Root) ListRecursive(path string) ([]string, error) {
 	root := r.root
@@ -184,7 +186,7 @@ func (r Root) ListRecursive(path string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() {
+		if d.Type().IsRegular() {
 			result = append(result, p)
 		}
 		return nil
@@ -310,12 +312,15 @@ func (r Root) IsDir(path string) bool {
 }
 
 // IsFile checks if a path is a regular file within the sandbox.
+// Directories, symlinks, devices, and FIFOs are all "not a file" here, not
+// just directories. A stat error (or an uninitialized/closed Root) is
+// treated as not-present and returns false.
 func (r Root) IsFile(path string) bool {
 	info, err_19 := r.Stat(path)
 	if err_19 != nil {
 		return false
 	}
-	return !info.IsDir()
+	return info.Mode().IsRegular()
 }
 
 // Stat returns file info for a path within the sandbox.

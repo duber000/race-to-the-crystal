@@ -61,6 +61,7 @@ func TestRunningGamesAreNeverReaped(t: reference testing.T)
 # The battle log stops growing at the cap and says so: a replay keeps its
 # beginning, and the server does not keep every state of every action
 # forever.
+# kuki:suppress "safety" "values are built in-process (VisibleStateDict/ActionsToDicts/lobby state), never JSON-decoded"
 func TestBattleSnapshotsAreCapped(t: reference testing.T)
     g := newStartedGame(t)
     session := g.coordinator.getSession(g.gameId)

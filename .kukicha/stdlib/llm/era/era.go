@@ -99,9 +99,11 @@ type Candidate struct {
 }
 
 // Run executes the propose -> score -> select loop for `budget` expansion
-// rounds and returns the best valid candidate, the full tree, and an error
-// only on a setup failure (per-candidate failures are absorbed into
-// Valid=false rather than aborting the run). The loop checks `h.Ctx.Err()`
+// rounds and returns the best valid candidate, the full tree, and an error.
+// Per-candidate failures are absorbed into Valid=false rather than aborting
+// the run — but if NO candidate is valid (including the baseline), Run returns
+// an error instead of a zero Candidate whose Source silently reads as ""; check
+// the error before reading the result. The loop checks `h.Ctx.Err()`
 // at the top of each round and exits cleanly on cancellation — pass
 // `ctx.Background()` if you don't need cancellation.
 func Run(h ctxpkg.Handle, ask func(string) (string, error), task Task, score func(string) (float64, error), budget int) (Candidate, []Candidate, error) {
@@ -140,7 +142,11 @@ func Run(h ctxpkg.Handle, ask func(string) (string, error), task Task, score fun
 		cand := Candidate{Source: proposal, Score: candScore, Parent: candParent, Valid: candErr == nil, Visits: 0}
 		tree = append(tree, cand)
 	}
-	return best(tree, task.Higher), tree, nil
+	winner := best(tree, task.Higher)
+	if !winner.Valid {
+		return winner, tree, fmt.Errorf("era.Run: no valid candidate (all %v scored candidates rejected)", len(tree))
+	}
+	return winner, tree, nil
 }
 
 // SelectFUTS picks the next parent to expand via flat UCB1 over valid
