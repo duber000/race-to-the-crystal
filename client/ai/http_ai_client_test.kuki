@@ -38,9 +38,9 @@ func TestFetchStateRefusedIsEmpty(t: reference testing.T)
         ))
         defer server.Close()
 
-        t.Run("status {status}", (t: reference testing.T) =>
+        t.Run("status {status}", (sub: reference testing.T) =>
             s := newTestSession(server, "secret-token")
-            test.AssertEqual(t, len(s.FetchState()), 0)
+            test.AssertEqual(sub, len(s.FetchState()), 0)
         )
 
 func TestFetchStateServerErrorIsEmpty(t: reference testing.T)
