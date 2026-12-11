@@ -56,23 +56,14 @@ func CreateGame on s: reference Session(gameName: string, playerName: string) bo
         gameName: gameName,
         playerName: playerName,
     }
-    data := createJoinAPIResponse{}
-    req := fetch.New(url)
+    data := fetch.New(url)
         |> fetch.Method("POST")
         |> fetch.Header("Content-Type", "application/json")
         |> fetch.Body(body)
         |> fetch.Retry(3, 500)
-        |> fetch.OnSuccess of createJoinAPIResponse from reference of data
-    resp := fetch.Do(req) onerr
-        log.Error("CreateGame: {error}")
-        return false
-
-    defer resp.Close()
-
-    status := resp.StatusCode
-    if status isnt 200
-        log.Error("CreateGame: status {resp.StatusCode}")
-        return false
+        |> .JSON() of createJoinAPIResponse onerr
+            log.Error("CreateGame: {error}")
+            return false
 
     if not data.success
         log.Error("CreateGame failed: {data.message}")
@@ -85,23 +76,14 @@ func JoinGame on s: reference Session(gameId: string, playerName: string) bool
     url := "{s.baseUrl}/api/game/{gameId}/join"
     body := joinRequest{playerName: playerName}
 
-    data := createJoinAPIResponse{}
-    req := fetch.New(url)
+    data := fetch.New(url)
         |> fetch.Method("POST")
         |> fetch.Header("Content-Type", "application/json")
         |> fetch.Body(body)
         |> fetch.Retry(3, 500)
-        |> fetch.OnSuccess of createJoinAPIResponse from reference of data
-    resp := fetch.Do(req) onerr
-        log.Error("JoinGame: {error}")
-        return false
-
-    defer resp.Close()
-
-    status := resp.StatusCode
-    if status isnt 200
-        log.Error("JoinGame: status {resp.StatusCode}")
-        return false
+        |> .JSON() of createJoinAPIResponse onerr
+            log.Error("JoinGame: {error}")
+            return false
 
     if not data.success
         log.Error("JoinGame failed: {data.message}")

@@ -1,0 +1,100 @@
+petiole main
+
+import "net/http"
+import "net/http/httptest"
+import "stdlib/test"
+import "testing"
+
+# These pin the HTTP AI client's request contract against a real server, so
+# the request/decode path stays observable after it moves to typed decode
+# helpers: the bearer token is sent, a 200 decodes its `data`, and a refused
+# (400/404) or failed (500) request yields an empty payload.
+
+func newTestSession(server: reference httptest.Server, token: string) Session
+    s := NewSession(server.URL)
+    s.token = token
+    s.gameId = "g1"
+    s.playerId = "p1"
+    return s
+
+func TestFetchStateSendsBearerAndDecodesData(t: reference testing.T)
+    server := httptest.NewServer(http.HandlerFunc(func(w: http.ResponseWriter, r: reference http.Request)
+        test.AssertEqual(t, r.Header.Get("Authorization"), "Bearer secret-token")
+        test.AssertEqual(t, r.URL.Path, "/api/game/g1/state")
+        w.Header().Set("Content-Type", "application/json")
+        w.Write(`{"success":true,"message":"","data":{"phase":"PLAYING","turn":3}}` as list of byte) onerr discard
+    ))
+    defer server.Close()
+
+    s := newTestSession(server, "secret-token")
+    state := s.FetchState()
+    test.AssertEqual(t, state["phase"], "PLAYING")
+    test.AssertEqual(t, state["turn"], 3.0)
+
+func TestFetchStateRefusedIsEmpty(t: reference testing.T)
+    for status in list of int{400, 404}
+        server := httptest.NewServer(http.HandlerFunc(func(w: http.ResponseWriter, r: reference http.Request)
+            http.Error(w, "nope", status)
+        ))
+        defer server.Close()
+
+        t.Run("status {status}", (t: reference testing.T) =>
+            s := newTestSession(server, "secret-token")
+            test.AssertEqual(t, len(s.FetchState()), 0)
+        )
+
+func TestFetchStateServerErrorIsEmpty(t: reference testing.T)
+    server := httptest.NewServer(http.HandlerFunc(func(w: http.ResponseWriter, r: reference http.Request)
+        http.Error(w, "boom", http.StatusInternalServerError)
+    ))
+    defer server.Close()
+
+    s := newTestSession(server, "secret-token")
+    test.AssertEqual(t, len(s.FetchState()), 0)
+
+# CreateGame / JoinGame: a POST with a JSON body; a 200 whose `data` fills the
+# session, and any refusal or failure answers false without touching it.
+
+func TestCreateGameFillsSession(t: reference testing.T)
+    server := httptest.NewServer(http.HandlerFunc(func(w: http.ResponseWriter, r: reference http.Request)
+        test.AssertEqual(t, r.Method, "POST")
+        test.AssertEqual(t, r.URL.Path, "/api/game/create")
+        test.AssertEqual(t, r.Header.Get("Content-Type"), "application/json")
+        w.Header().Set("Content-Type", "application/json")
+        w.Write(
+            `{"success":true,"message":"","data":{"player_id":"p9","player_name":"ada","token":"t9","game_id":"g9"}}` as list of byte,
+        ) onerr discard
+    ))
+    defer server.Close()
+
+    s := NewSession(server.URL)
+    test.AssertTrue(t, s.CreateGame("room", "ada"))
+    test.AssertEqual(t, s.playerId, "p9")
+    test.AssertEqual(t, s.playerName, "ada")
+    test.AssertEqual(t, s.token, "t9")
+    test.AssertEqual(t, s.gameId, "g9")
+
+func TestCreateGameRefusalIsFalse(t: reference testing.T)
+    server := httptest.NewServer(http.HandlerFunc(func(w: http.ResponseWriter, r: reference http.Request)
+        http.Error(w, "boom", http.StatusInternalServerError)
+    ))
+    defer server.Close()
+
+    s := NewSession(server.URL)
+    test.AssertFalse(t, s.CreateGame("room", "ada"))
+    test.AssertEqual(t, s.gameId, "")
+
+func TestJoinGameFillsSession(t: reference testing.T)
+    server := httptest.NewServer(http.HandlerFunc(func(w: http.ResponseWriter, r: reference http.Request)
+        test.AssertEqual(t, r.URL.Path, "/api/game/g7/join")
+        w.Header().Set("Content-Type", "application/json")
+        w.Write(
+            `{"success":true,"message":"","data":{"player_id":"p7","player_name":"bob","token":"t7","game_id":"g7"}}` as list of byte,
+        ) onerr discard
+    ))
+    defer server.Close()
+
+    s := NewSession(server.URL)
+    test.AssertTrue(t, s.JoinGame("g7", "bob"))
+    test.AssertEqual(t, s.playerId, "p7")
+    test.AssertEqual(t, s.gameId, "g7")
